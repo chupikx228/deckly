@@ -1,9 +1,11 @@
 import {
   DOCUMENT_UNIT,
+  MEDIA_KIND,
   NOTE_TYPE,
   SOURCE_KIND,
   type GeneratedNote,
   type GenerationRequest,
+  type Media,
   type Source,
 } from '@deckly/api-contract';
 
@@ -12,6 +14,47 @@ import { createId } from '@/shared/lib';
 const CLOZE_YEARS = ['1969', '1789', '1945', '1917', '1492'];
 
 const MOCK_DOCUMENT_ID = 'b1a2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+
+const MOCK_IMAGE_EVERY = 3;
+const MOCK_ATTRIBUTED_EVERY = 2;
+
+const attributedImage = (subject: string): Media => ({
+  mediaId: createId(),
+  kind: MEDIA_KIND.IMAGE,
+  url: `https://placehold.co/640x480.png?text=${encodeURIComponent(subject)}`,
+  alt: `An illustration of ${subject}`,
+  width: 640,
+  height: 480,
+  license: 'CC-BY-SA-3.0',
+  attribution: {
+    author: 'Mock Contributor',
+    title: `Illustration of ${subject}`,
+    sourceUrl: 'https://example.org/mock-image',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/3.0/',
+  },
+});
+
+const publicDomainImage = (subject: string): Media => ({
+  mediaId: createId(),
+  kind: MEDIA_KIND.IMAGE,
+  url: `https://placehold.co/800x600.png?text=${encodeURIComponent(subject)}`,
+  alt: `A diagram of ${subject}`,
+  width: 800,
+  height: 600,
+  license: 'CC0-1.0',
+});
+
+const mockMedia = (subject: string, index: number): Media[] => {
+  if (index % MOCK_IMAGE_EVERY !== 0) {
+    return [];
+  }
+
+  return [
+    index % (MOCK_IMAGE_EVERY * MOCK_ATTRIBUTED_EVERY) === 0
+      ? attributedImage(subject)
+      : publicDomainImage(subject),
+  ];
+};
 
 const MOCK_SOURCE_VARIANTS: readonly ((topic: string) => Source)[] = [
   (topic) => ({
@@ -96,7 +139,10 @@ export const createMockNotes = (request: GenerationRequest, subject: string): Ge
 
   return Array.from({ length: request.cardCount }, (_unused, index) => {
     const type = types[index % types.length] ?? NOTE_TYPE.BASIC;
+    const note = BUILDERS[type](subject, index + 1);
 
-    return BUILDERS[type](subject, index + 1);
+    return request.includeImages === true
+      ? { ...note, media: mockMedia(subject, index + 1) }
+      : note;
   });
 };

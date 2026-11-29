@@ -21,5 +21,13 @@
     "days": "{{count}} д",
     "months": "{{count}} мес",
     "years": "{{count}} г"
+  },
+  "media": {
+    "creditLicensed": "© {{author}} · {{license}}",
+    "creditPublicDomain": "© {{author}} · Общественное достояние",
+    "creditOnly": "© {{author}}",
+    "licensed": "{{license}}",
+    "publicDomain": "Общественное достояние",
+    "unavailable": "Изображение недоступно"
   }
 }

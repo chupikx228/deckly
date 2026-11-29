@@ -1,11 +1,15 @@
 import type { GeneratedDeck, GeneratedNote, RejectionReason } from '@deckly/api-contract';
 import { FlashList } from '@shopify/flash-list';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { countNoteCards } from '@/entities/note';
-import { importGeneratedDeck, useRegenerateNote } from '@/features/generate-deck';
+import {
+  downloadDeckMedia,
+  importGeneratedDeck,
+  useRegenerateNote,
+} from '@/features/generate-deck';
 import type { Locale } from '@/shared/config';
 import { BackHeader, Button, EmptyState, Screen, Text } from '@/shared/ui';
 
@@ -36,6 +40,8 @@ export const GenerationPreview = ({
   const { t: tCommon } = useTranslation('common');
   const [notes, setNotes] = useState<readonly GeneratedNote[]>(initialNotes);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
 
   const regenerate = useRegenerateNote();
 
@@ -45,12 +51,16 @@ export const GenerationPreview = ({
   );
 
   const handleDiscard = useCallback((clientId: string) => {
+    if (isSavingRef.current) {
+      return;
+    }
+
     setNotes((current) => current.filter((note) => note.clientId !== clientId));
   }, []);
 
   const handleRegenerate = useCallback(
     (clientId: string, reason: RejectionReason) => {
-      if (regeneratingId !== null) {
+      if (regeneratingId !== null || isSavingRef.current) {
         return;
       }
 
@@ -87,11 +97,26 @@ export const GenerationPreview = ({
     [language, notes, regenerate, regeneratingId, topic],
   );
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(async () => {
+    if (isSavingRef.current) {
+      return;
+    }
+
+    isSavingRef.current = true;
+    setIsSaving(true);
+
     const result = importGeneratedDeck({ deck, notes, jobId });
+
+    await downloadDeckMedia(result.pendingMedia);
 
     onSaved(result.deckId);
   }, [deck, jobId, notes, onSaved]);
+
+  const handleDiscardAll = useCallback(() => {
+    if (!isSavingRef.current) {
+      onDiscardAll();
+    }
+  }, [onDiscardAll]);
 
   const renderItem = useCallback(
     ({ item }: { item: GeneratedNote }) => (
@@ -120,7 +145,9 @@ export const GenerationPreview = ({
 
   return (
     <Screen
-      header={<BackHeader onBack={onDiscardAll} accessibilityLabel={tCommon('actions.close')} />}
+      header={
+        <BackHeader onBack={handleDiscardAll} accessibilityLabel={tCommon('actions.close')} />
+      }
     >
       <View className="gap-1 py-3">
         <Text variant="title">{t('preview.title')}</Text>
@@ -144,8 +171,13 @@ export const GenerationPreview = ({
       />
 
       <View className="gap-2 py-4">
-        <Button label={t('preview.save')} onPress={handleSave} />
-        <Button label={t('preview.discard')} variant="ghost" onPress={onDiscardAll} />
+        <Button label={t('preview.save')} isLoading={isSaving} onPress={handleSave} />
+        <Button
+          label={t('preview.discard')}
+          variant="ghost"
+          disabled={isSaving}
+          onPress={handleDiscardAll}
+        />
       </View>
     </Screen>
   );

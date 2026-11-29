@@ -21,5 +21,13 @@
     "days": "{{count}}d",
     "months": "{{count}}mo",
     "years": "{{count}}y"
+  },
+  "media": {
+    "creditLicensed": "© {{author}} · {{license}}",
+    "creditPublicDomain": "© {{author}} · Public domain",
+    "creditOnly": "© {{author}}",
+    "licensed": "{{license}}",
+    "publicDomain": "Public domain",
+    "unavailable": "Image unavailable"
   }
 }

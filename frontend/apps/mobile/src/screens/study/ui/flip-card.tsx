@@ -6,6 +6,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { NoteImage, type DisplayMedia } from '@/entities/media';
 import { Text } from '@/shared/ui';
 
 const FLIP_DURATION_MS = 340;
@@ -15,6 +16,7 @@ export interface FlipCardProps {
   question: string;
   answer: string;
   hint: string | null;
+  image: DisplayMedia | null;
   isRevealed: boolean;
   revealLabel: string;
   onReveal: () => void;
@@ -27,6 +29,7 @@ export const FlipCard = ({
   question,
   answer,
   hint,
+  image,
   isRevealed,
   revealLabel,
   onReveal,
@@ -86,6 +89,8 @@ export const FlipCard = ({
           <Text variant="title" className="text-center">
             {answer}
           </Text>
+
+          {image === null ? null : <NoteImage media={image} />}
 
           {hint === null ? null : (
             <Text variant="body" muted className="text-center">

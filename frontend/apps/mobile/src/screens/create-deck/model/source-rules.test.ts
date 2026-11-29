@@ -25,6 +25,7 @@ const makeFields = (overrides: Partial<WizardFields> = {}): WizardFields => ({
   contentLanguage: LOCALE.EN,
   instructions: '',
   articleUrl: '',
+  includeImages: false,
   setSource: noop,
   setTopic: noop,
   setCardCount: noop,
@@ -33,6 +34,7 @@ const makeFields = (overrides: Partial<WizardFields> = {}): WizardFields => ({
   setInstructions: noop,
   setArticleUrl: noop,
   toggleNoteType: noop,
+  toggleImages: noop,
   ...overrides,
 });
 

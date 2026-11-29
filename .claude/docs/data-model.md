@@ -86,10 +86,24 @@ cannot be reconstructed after the fact.
 ### `media`
 
 `id`, `noteId`, `kind` (`image` | `audio`), `localUri`, `remoteUrl`, `alt`, `width`,
-`height`, `license`, timestamps.
+`height`, `license`, `author`, `title`, `sourceUrl`, `licenseUrl`, timestamps.
 
-Remote media is downloaded and cached locally on first use, so a deck stays reviewable
-offline.
+`id` is the backend's own `mediaId`, not a fresh local id, because an `image_occlusion`
+note's `imageId` field points at it.
+
+The four attribution columns are the flattened `attribution` object from the contract. They
+are nullable because the backend sends `attribution` exactly when the licence requires it —
+CC BY and CC BY-SA have it, CC0 and public domain do not. They are stored rather than fetched
+so the credit stays visible offline, which the licences require whenever the image is shown.
+
+Remote media is downloaded into the app's document directory when the deck is saved, and
+`localUri` is set once the file is on disk. The download is not optional: a `url` from the
+contract is only guaranteed to live 24 hours. When a download fails the row keeps its
+`remoteUrl` and the card falls back to `alt`, which is what that field is for.
+
+Image-occlusion masks must never be baked into an exported copy of a CC BY-SA image —
+ShareAlike treats that as an adaptation, with its own licensing consequences. There is no
+export feature yet; this is the constraint for whoever adds one.
 
 ### Settings are not a table
 

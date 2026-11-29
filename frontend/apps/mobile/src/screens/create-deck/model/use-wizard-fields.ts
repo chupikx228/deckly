@@ -15,6 +15,7 @@ export interface WizardFields {
   readonly contentLanguage: Locale;
   readonly instructions: string;
   readonly articleUrl: string;
+  readonly includeImages: boolean;
   readonly setSource: (value: GenerationSource) => void;
   readonly setTopic: (value: string) => void;
   readonly setCardCount: (value: string) => void;
@@ -23,6 +24,7 @@ export interface WizardFields {
   readonly setInstructions: (value: string) => void;
   readonly setArticleUrl: (value: string) => void;
   readonly toggleNoteType: (type: GeneratableType) => void;
+  readonly toggleImages: () => void;
 }
 
 export const useWizardFields = (): WizardFields => {
@@ -37,6 +39,11 @@ export const useWizardFields = (): WizardFields => {
   const [contentLanguage, setContentLanguage] = useState<Locale>(defaultContentLanguage ?? locale);
   const [instructions, setInstructions] = useState('');
   const [articleUrl, setArticleUrl] = useState('');
+  const [includeImages, setIncludeImages] = useState(false);
+
+  const toggleImages = useCallback(() => {
+    setIncludeImages((current) => !current);
+  }, []);
 
   const toggleNoteType = useCallback((type: GeneratableType) => {
     setNoteTypes((current) =>
@@ -53,6 +60,7 @@ export const useWizardFields = (): WizardFields => {
     contentLanguage,
     instructions,
     articleUrl,
+    includeImages,
     setSource,
     setTopic,
     setCardCount,
@@ -61,5 +69,6 @@ export const useWizardFields = (): WizardFields => {
     setInstructions,
     setArticleUrl,
     toggleNoteType,
+    toggleImages,
   };
 };

@@ -18,7 +18,7 @@ const toRequestBase = (fields: WizardFields): GenerationRequestBase => ({
   cardCount: Number(fields.cardCount),
   difficulty: fields.difficulty,
   noteTypes: [...fields.noteTypes],
-  includeImages: false,
+  includeImages: fields.includeImages,
   ...(fields.instructions.trim().length > 0 ? { instructions: fields.instructions.trim() } : {}),
 });
 

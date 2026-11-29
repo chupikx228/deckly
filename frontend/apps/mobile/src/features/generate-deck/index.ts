@@ -13,4 +13,7 @@ export {
   importGeneratedDeck,
   type ImportGeneratedDeckInput,
   type ImportGeneratedDeckResult,
+  type PendingMedia,
 } from './api/import-deck';
+
+export { downloadDeckMedia, type MediaDownloadSummary } from './api/download-media';
