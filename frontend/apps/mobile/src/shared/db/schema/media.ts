@@ -10,6 +10,7 @@ export const media = sqliteTable(
     noteId: text('note_id')
       .notNull()
       .references(() => notes.id, { onDelete: 'cascade' }),
+    remoteId: text('remote_id'),
     kind: text('kind').$type<MediaKind>().notNull(),
     localUri: text('local_uri'),
     remoteUrl: text('remote_url'),
@@ -17,6 +18,10 @@ export const media = sqliteTable(
     width: integer('width'),
     height: integer('height'),
     license: text('license'),
+    author: text('author'),
+    title: text('title'),
+    sourceUrl: text('source_url'),
+    licenseUrl: text('license_url'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

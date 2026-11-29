@@ -7,6 +7,10 @@ export {
   INTERVAL_UNIT,
   type IntervalUnit,
   type IntervalDescriptor,
+  describeLicense,
+  LICENSE_KIND,
+  type LicenseKind,
+  type LicenseDescriptor,
 } from './format';
 
 export { getDayCutoff, getDayStart, DEFAULT_ROLLOVER_HOUR } from './date/day-cutoff';

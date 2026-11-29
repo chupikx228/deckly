@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { previewCard } from '@/entities/card';
+import { pickRowImage, useNoteMedia } from '@/entities/media';
 import {
   loadStudyQueue,
   rateCard,
@@ -61,6 +62,9 @@ export const StudyScreen = () => {
   }, [deckId, finishedAt, router]);
 
   const faces = useMemo(() => (current === undefined ? null : getStudyFaces(current)), [current]);
+
+  const { data: mediaRows } = useNoteMedia(current?.note.id ?? '');
+  const image = useMemo(() => pickRowImage(mediaRows), [mediaRows]);
 
   const intervals = useMemo(
     () => (current === undefined || shownAt === null ? null : previewCard(current.card, shownAt)),
@@ -131,6 +135,7 @@ export const StudyScreen = () => {
         question={faces.question}
         answer={faces.answer}
         hint={faces.hint}
+        image={image}
         isRevealed={isRevealed}
         revealLabel={t('session.showAnswer')}
         onReveal={handleReveal}

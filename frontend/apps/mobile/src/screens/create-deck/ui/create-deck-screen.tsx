@@ -21,6 +21,7 @@ import {
   GENERATION_SOURCE_LABEL_KEY,
   GENERATION_SOURCE_OPTIONS,
 } from '../model/wizard-options';
+import { ImageToggle } from './image-toggle';
 import { NoteTypePicker } from './note-type-picker';
 import { ServiceBanner } from './service-banner';
 import { SourceField } from './source-field';
@@ -108,6 +109,11 @@ export const CreateDeckScreen = () => {
           value={form.contentLanguage}
           onChange={form.setContentLanguage}
         />
+      </View>
+
+      <View className="gap-2">
+        <Text variant="overline">{t('wizard.media')}</Text>
+        <ImageToggle isEnabled={form.includeImages} onToggle={form.toggleImages} />
       </View>
 
       <TextField

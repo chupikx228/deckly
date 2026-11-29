@@ -103,9 +103,11 @@ entries in `frontend/apps/mobile/metro.config.js`.
 ## Generation backend
 
 The Python backend is live: FastAPI, with its own [`backend/README.md`](backend/README.md) and
-[`.claude/backend/engineering-guide.md`](.claude/backend/engineering-guide.md). It is ahead of
-the mobile app — generation from a topic, an uploaded document, a recording and an article URL
-all work server-side, while the app still offers only a topic.
+[`.claude/backend/engineering-guide.md`](.claude/backend/engineering-guide.md). Generation from a
+topic, an uploaded document, a recording, an article URL and a YouTube URL works end to end: the
+backend implements all of it, and the create-deck wizard offers topic, document, recording and
+URL as sources (a YouTube link typed into the URL field is routed to the recording path instead
+of the article one).
 
 `shared/api` picks its transport at startup:
 
@@ -113,15 +115,18 @@ all work server-side, while the app still offers only a topic.
 EXPO_PUBLIC_API_MOCK=false   # talk to the real backend at EXPO_PUBLIC_API_URL
 ```
 
-Anything else (including unset) uses the in-memory mock in `shared/api/mock`. The mock covers
-the five calls on `GenerationTransport` — create, poll, cancel, regenerate a note, health — and
-nothing more. The spec defines ten endpoints: document and recording upload have no mock at all,
-so feature work that consumes them has to run against a real backend.
+Anything else (including unset) uses the in-memory mock in `shared/api/mock`. The mock implements
+every one of the nine calls on `GenerationTransport`, both uploads and both URL sources included,
+so feature work on any source can run without a backend. The spec's tenth endpoint,
+`GET /documents/{documentId}`, has no client method at all — nothing in the app re-reads a
+document it has already uploaded.
 
 The mock walks through the real stage sequence over about eight seconds and honours idempotency
-keys and cancellation. A topic containing the word `fail` makes the job fail, which is how the
-error path is exercised. `getHealth` always answers `ok`, so the degraded-service banner cannot
-be exercised against the mock either.
+keys and cancellation. Markers in the input drive the failure paths: a topic containing `fail`
+fails the job, a recording whose filename or URL contains `long` is rejected as too long, a
+YouTube URL containing `unavailable` is rejected as unavailable, and `fetchArticle` refuses both a
+non-article URL and a link ending in `.pdf`. `getHealth` always answers `ok`, so the
+degraded-service banner is the one path the mock cannot exercise.
 
 Both transports satisfy the same `GenerationTransport` interface and both parse responses
 with the Zod schemas from `@deckly/api-contract`, so swapping them cannot change the shape

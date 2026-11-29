@@ -3,6 +3,7 @@ import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
+import { NoteImage, pickGeneratedImage } from '@/entities/media';
 import {
   FORWARD_ORDINAL,
   deriveCardOrdinals,
@@ -63,10 +64,13 @@ export const GeneratedNoteCard = memo(
     const [firstOrdinal] = deriveCardOrdinals(typed);
     const [firstSource] = note.sources;
     const faces = getCardFaces(typed, firstOrdinal ?? FORWARD_ORDINAL);
+    const image = pickGeneratedImage(note.media);
 
     return (
       <Card>
         <View className="gap-3">
+          {image === null ? null : <NoteImage media={image} />}
+
           <View className="gap-1">
             <Text variant="label">{faces.question}</Text>
             <Text variant="body" muted>

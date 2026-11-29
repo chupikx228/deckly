@@ -7,6 +7,7 @@
     "contentLanguage": "Card language",
     "noteTypes": "Card types",
     "includeImages": "Include images",
+    "media": "Illustrations",
     "instructionsPlaceholder": "Anything specific to focus on?",
     "submit": "Generate",
     "instructionsLabel": "Extra instructions",
