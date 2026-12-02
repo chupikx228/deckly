@@ -85,11 +85,14 @@ cannot be reconstructed after the fact.
 
 ### `media`
 
-`id`, `noteId`, `kind` (`image` | `audio`), `localUri`, `remoteUrl`, `alt`, `width`,
-`height`, `license`, `author`, `title`, `sourceUrl`, `licenseUrl`, timestamps.
+`id`, `remoteId`, `noteId`, `kind` (`image` | `audio`), `localUri`, `remoteUrl`, `alt`,
+`width`, `height`, `license`, `author`, `title`, `sourceUrl`, `licenseUrl`, timestamps.
 
-`id` is the backend's own `mediaId`, not a fresh local id, because an `image_occlusion`
-note's `imageId` field points at it.
+`id` is a fresh local id and `remoteId` holds the backend's `mediaId`. An `image_occlusion`
+note's `imageId` field carries the backend's id, so it resolves through `remoteId`, never
+through `id`. The backend's id is not the primary key because nothing in the contract promises
+`mediaId` is stable between jobs: if it is derived from the image, a second deck containing the
+same picture would collide on the primary key and fail to save.
 
 The four attribution columns are the flattened `attribution` object from the contract. They
 are nullable because the backend sends `attribution` exactly when the licence requires it —
