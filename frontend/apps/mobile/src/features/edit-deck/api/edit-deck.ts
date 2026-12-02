@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 
+import { deleteDeckMediaFiles } from '@/entities/media';
 import { DECK_SOURCE_KIND, db, decks } from '@/shared/db';
 import { createId } from '@/shared/lib';
 
@@ -35,5 +36,7 @@ export const renameDeck = (deckId: string, title: string): void => {
 };
 
 export const deleteDeck = (deckId: string): void => {
+  deleteDeckMediaFiles(deckId);
+
   db.delete(decks).where(eq(decks.id, deckId)).run();
 };

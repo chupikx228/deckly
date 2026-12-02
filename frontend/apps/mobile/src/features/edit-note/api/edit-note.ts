@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { createNewCard, diffCardOrdinals } from '@/entities/card';
+import { deleteNoteMediaFiles } from '@/entities/media';
 import { deriveCardOrdinals, parseTypedNote } from '@/entities/note';
 import type { NoteType } from '@/shared/config';
 import { cards, db, decks, notes } from '@/shared/db';
@@ -75,5 +76,7 @@ export const saveNote = ({ noteId, deckId, noteType, fields, tags }: SaveNoteInp
 };
 
 export const deleteNote = (noteId: string): void => {
+  deleteNoteMediaFiles(noteId);
+
   db.delete(notes).where(eq(notes.id, noteId)).run();
 };
