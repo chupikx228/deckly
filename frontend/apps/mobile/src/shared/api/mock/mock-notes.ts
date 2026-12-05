@@ -44,6 +44,28 @@ const publicDomainImage = (subject: string): Media => ({
   license: 'CC0-1.0',
 });
 
+const occlusionImage = (subject: string, mediaId: string): Media => ({
+  mediaId,
+  kind: MEDIA_KIND.IMAGE,
+  url: `https://placehold.co/900x600.png?text=${encodeURIComponent(subject)}`,
+  alt: `A labelled diagram of ${subject}`,
+  width: 900,
+  height: 600,
+  license: 'CC-BY-SA-4.0',
+  attribution: {
+    author: 'Mock Contributor',
+    title: `Diagram of ${subject}`,
+    sourceUrl: 'https://example.org/mock-diagram',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  },
+});
+
+const MOCK_OCCLUSION_REGIONS = [
+  { ordinal: 1, x: 0.08, y: 0.12, width: 0.24, height: 0.18 },
+  { ordinal: 2, x: 0.4, y: 0.34, width: 0.26, height: 0.2 },
+  { ordinal: 3, x: 0.66, y: 0.62, width: 0.22, height: 0.22 },
+] as const;
+
 const mockMedia = (subject: string, index: number): Media[] => {
   if (index % MOCK_IMAGE_EVERY !== 0) {
     return [];
@@ -123,10 +145,28 @@ const clozeNote = (topic: string, index: number): GeneratedNote => ({
   tags: [],
 });
 
+const occlusionNote = (topic: string, index: number): GeneratedNote => {
+  const mediaId = createId();
+
+  return {
+    clientId: createId(),
+    noteType: NOTE_TYPE.IMAGE_OCCLUSION,
+    fields: {
+      imageId: mediaId,
+      regions: MOCK_OCCLUSION_REGIONS.map((region) => ({ ...region })),
+      extra: `Parts of ${topic}, diagram ${index}.`,
+    },
+    media: [occlusionImage(topic, mediaId)],
+    sources: mockSources(topic, index),
+    tags: [],
+  };
+};
+
 const BUILDERS = {
   [NOTE_TYPE.BASIC]: basicNote,
   [NOTE_TYPE.BASIC_REVERSED]: reversedNote,
   [NOTE_TYPE.CLOZE]: clozeNote,
+  [NOTE_TYPE.IMAGE_OCCLUSION]: occlusionNote,
 } as const;
 
 type SupportedMockType = keyof typeof BUILDERS;
@@ -141,7 +181,7 @@ export const createMockNotes = (request: GenerationRequest, subject: string): Ge
     const type = types[index % types.length] ?? NOTE_TYPE.BASIC;
     const note = BUILDERS[type](subject, index + 1);
 
-    return request.includeImages === true
+    return request.includeImages === true && note.media.length === 0
       ? { ...note, media: mockMedia(subject, index + 1) }
       : note;
   });

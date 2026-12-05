@@ -22,6 +22,7 @@ export default {
           foreground: withAlpha('--color-primary-foreground'),
         },
         accent: withAlpha('--color-accent'),
+        occlusion: withAlpha('--color-occlusion'),
         success: withAlpha('--color-success'),
         warning: withAlpha('--color-warning'),
         danger: withAlpha('--color-danger'),

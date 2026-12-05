@@ -65,6 +65,7 @@ export const DeckDetailScreen = () => {
       <NotePreview
         note={item}
         invalidLabel={t('note.invalid')}
+        occlusionLabel={t('occlusion.label')}
         onPress={() => {
           openNote(item.id);
         }}

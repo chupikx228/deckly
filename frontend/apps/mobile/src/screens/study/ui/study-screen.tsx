@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { previewCard } from '@/entities/card';
-import { pickRowImage, useNoteMedia } from '@/entities/media';
+import { pickRowImage, pickRowImageByRemoteId, useNoteMedia } from '@/entities/media';
+import { CARD_FACE_KIND } from '@/entities/note';
 import {
   loadStudyQueue,
   rateCard,
@@ -25,6 +26,7 @@ import { RatingBar } from './rating-bar';
 export const StudyScreen = () => {
   const { t } = useTranslation('study');
   const { t: tCommon } = useTranslation('common');
+  const { t: tDeck } = useTranslation('deck');
   const router = useRouter();
   const params = useLocalSearchParams<{ deckId: string }>();
   const deckId = params[ROUTE_PARAM.DECK_ID];
@@ -64,7 +66,16 @@ export const StudyScreen = () => {
   const faces = useMemo(() => (current === undefined ? null : getStudyFaces(current)), [current]);
 
   const { data: mediaRows } = useNoteMedia(current?.note.id ?? '');
-  const image = useMemo(() => pickRowImage(mediaRows), [mediaRows]);
+
+  const image = useMemo(() => {
+    if (faces === null) {
+      return null;
+    }
+
+    return faces.kind === CARD_FACE_KIND.OCCLUSION
+      ? pickRowImageByRemoteId(mediaRows, faces.imageId)
+      : pickRowImage(mediaRows);
+  }, [faces, mediaRows]);
 
   const intervals = useMemo(
     () => (current === undefined || shownAt === null ? null : previewCard(current.card, shownAt)),
@@ -132,12 +143,11 @@ export const StudyScreen = () => {
       </View>
 
       <FlipCard
-        question={faces.question}
-        answer={faces.answer}
-        hint={faces.hint}
+        faces={faces}
         image={image}
         isRevealed={isRevealed}
         revealLabel={t('session.showAnswer')}
+        unavailableLabel={tDeck('occlusion.unavailable')}
         onReveal={handleReveal}
       />
 

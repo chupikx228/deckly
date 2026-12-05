@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { NOTE_TYPE } from '@/shared/config';
 
 import {
+  CARD_FACE_KIND,
   FORWARD_ORDINAL,
   REVERSE_ORDINAL,
   countNoteCards,
@@ -61,6 +62,7 @@ describe('deriveCardOrdinals', () => {
 describe('getCardFaces', () => {
   it('shows front then back on the forward card', () => {
     expect(getCardFaces(basic, FORWARD_ORDINAL)).toEqual({
+      kind: CARD_FACE_KIND.TEXT,
       question: 'dog',
       answer: 'собака',
       hint: null,
@@ -69,6 +71,7 @@ describe('getCardFaces', () => {
 
   it('swaps the faces on the reverse card', () => {
     expect(getCardFaces(reversed, REVERSE_ORDINAL)).toEqual({
+      kind: CARD_FACE_KIND.TEXT,
       question: 'собака',
       answer: 'dog',
       hint: null,
@@ -77,6 +80,12 @@ describe('getCardFaces', () => {
 
   it('hides only the targeted cloze deletion', () => {
     const faces = getCardFaces(cloze, 2);
+
+    expect(faces.kind).toBe(CARD_FACE_KIND.TEXT);
+
+    if (faces.kind !== CARD_FACE_KIND.TEXT) {
+      return;
+    }
 
     expect(faces.question).toContain('Paris');
     expect(faces.question).not.toContain('France');
@@ -94,6 +103,47 @@ describe('getCardFaces', () => {
 
   it('returns no hint when the extra field is blank', () => {
     expect(getCardFaces(cloze, 1).hint).toBeNull();
+  });
+});
+
+describe('getCardFaces for image occlusion', () => {
+  const occlusion = parseTypedNote(NOTE_TYPE.IMAGE_OCCLUSION, {
+    imageId: 'media-1',
+    regions: [
+      { ordinal: 1, x: 0, y: 0, width: 0.2, height: 0.2 },
+      { ordinal: 4, x: 0.5, y: 0.5, width: 0.2, height: 0.2 },
+    ],
+    extra: 'The human heart',
+  });
+
+  it('reports the occlusion kind rather than empty text', () => {
+    expect(getCardFaces(occlusion, 1).kind).toBe(CARD_FACE_KIND.OCCLUSION);
+  });
+
+  it('carries every region, not only the asked one, so the rest stay masked', () => {
+    const faces = getCardFaces(occlusion, 1);
+
+    expect(faces.kind === CARD_FACE_KIND.OCCLUSION && faces.regions).toHaveLength(2);
+  });
+
+  it('names the asked region by the card ordinal', () => {
+    const faces = getCardFaces(occlusion, 4);
+
+    expect(faces.kind === CARD_FACE_KIND.OCCLUSION && faces.askedOrdinal).toBe(4);
+  });
+
+  it('points at the image the note was built from', () => {
+    const faces = getCardFaces(occlusion, 1);
+
+    expect(faces.kind === CARD_FACE_KIND.OCCLUSION && faces.imageId).toBe('media-1');
+  });
+
+  it('exposes the extra field as a hint', () => {
+    expect(getCardFaces(occlusion, 1).hint).toBe('The human heart');
+  });
+
+  it('produces one card per region, keeping non-consecutive ordinals', () => {
+    expect(deriveCardOrdinals(occlusion)).toEqual([1, 4]);
   });
 });
 

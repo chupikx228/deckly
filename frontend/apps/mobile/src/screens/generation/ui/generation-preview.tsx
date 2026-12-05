@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { countNoteCards } from '@/entities/note';
+import { countNoteCards, type ImageOcclusionRegion } from '@/entities/note';
 import {
   downloadDeckMedia,
   importGeneratedDeck,
@@ -97,6 +97,23 @@ export const GenerationPreview = ({
     [language, notes, regenerate, regeneratingId, topic],
   );
 
+  const handleEditRegions = useCallback(
+    (clientId: string, regions: readonly ImageOcclusionRegion[]) => {
+      if (isSavingRef.current) {
+        return;
+      }
+
+      setNotes((current) =>
+        current.map((note) =>
+          note.clientId === clientId
+            ? { ...note, fields: { ...note.fields, regions: [...regions] } }
+            : note,
+        ),
+      );
+    },
+    [],
+  );
+
   const handleSave = useCallback(async () => {
     if (isSavingRef.current) {
       return;
@@ -125,9 +142,10 @@ export const GenerationPreview = ({
         isRegenerating={regeneratingId === item.clientId}
         onRegenerate={handleRegenerate}
         onDiscard={handleDiscard}
+        onEditRegions={handleEditRegions}
       />
     ),
-    [handleDiscard, handleRegenerate, regeneratingId],
+    [handleDiscard, handleEditRegions, handleRegenerate, regeneratingId],
   );
 
   if (notes.length === 0) {
