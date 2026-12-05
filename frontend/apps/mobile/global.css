@@ -21,6 +21,7 @@
     --color-rating-hard: 217 119 6;
     --color-rating-good: 22 163 74;
     --color-rating-easy: 37 118 214;
+    --color-occlusion: 71 78 94;
   }
 
   .dark:root {

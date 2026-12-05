@@ -61,5 +61,14 @@
   "deleteConfirm": {
     "title": "Delete this deck?",
     "description": "Every card in it and its whole review history will be deleted. This cannot be undone."
+  },
+  "occlusion": {
+    "label": "Hidden image regions",
+    "add": "Add a region",
+    "remove": "Remove region",
+    "empty": "Add a region over each part you want to hide.",
+    "count_one": "{{count}} region",
+    "count_other": "{{count}} regions",
+    "unavailable": "Image unavailable"
   }
 }

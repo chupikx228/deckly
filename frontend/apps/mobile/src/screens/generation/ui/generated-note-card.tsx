@@ -3,14 +3,18 @@ import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { NoteImage, pickGeneratedImage } from '@/entities/media';
+import { NoteImage, pickGeneratedImage, pickGeneratedImageById } from '@/entities/media';
 import {
+  CARD_FACE_KIND,
   FORWARD_ORDINAL,
   deriveCardOrdinals,
   getCardFaces,
   safeParseTypedNote,
+  type ImageOcclusionRegion,
 } from '@/entities/note';
+import { NOTE_TYPE } from '@/shared/config';
 import { Button, Card, Text } from '@/shared/ui';
+import { OcclusionEditor } from '@/widgets/occlusion';
 
 import { ReasonPicker } from './reason-picker';
 import { SourceCitation } from './source-citation';
@@ -20,10 +24,11 @@ export interface GeneratedNoteCardProps {
   isRegenerating: boolean;
   onRegenerate: (clientId: string, reason: RejectionReason) => void;
   onDiscard: (clientId: string) => void;
+  onEditRegions: (clientId: string, regions: readonly ImageOcclusionRegion[]) => void;
 }
 
 export const GeneratedNoteCard = memo(
-  ({ note, isRegenerating, onRegenerate, onDiscard }: GeneratedNoteCardProps) => {
+  ({ note, isRegenerating, onRegenerate, onDiscard, onEditRegions }: GeneratedNoteCardProps) => {
     const { t } = useTranslation('generation');
     const { t: tDeck } = useTranslation('deck');
 
@@ -51,6 +56,13 @@ export const GeneratedNoteCard = memo(
       onDiscard(note.clientId);
     }, [note.clientId, onDiscard]);
 
+    const handleEditRegions = useCallback(
+      (regions: readonly ImageOcclusionRegion[]) => {
+        onEditRegions(note.clientId, regions);
+      },
+      [note.clientId, onEditRegions],
+    );
+
     if (typed === null) {
       return (
         <Card>
@@ -64,6 +76,42 @@ export const GeneratedNoteCard = memo(
     const [firstOrdinal] = deriveCardOrdinals(typed);
     const [firstSource] = note.sources;
     const faces = getCardFaces(typed, firstOrdinal ?? FORWARD_ORDINAL);
+
+    if (typed.noteType === NOTE_TYPE.IMAGE_OCCLUSION) {
+      const occlusionImage = pickGeneratedImageById(note.media, typed.fields.imageId);
+
+      return (
+        <Card>
+          <View className="gap-3">
+            {occlusionImage === null ? (
+              <Text variant="body" className="text-danger">
+                {tDeck('occlusion.unavailable')}
+              </Text>
+            ) : (
+              <OcclusionEditor
+                media={occlusionImage}
+                regions={typed.fields.regions}
+                onChange={handleEditRegions}
+              />
+            )}
+
+            <SourceCitation source={firstSource} />
+
+            <View className="flex-row gap-2">
+              <View className="flex-1">
+                <Button
+                  label={t('preview.discard')}
+                  variant="ghost"
+                  size="small"
+                  onPress={handleDiscard}
+                />
+              </View>
+            </View>
+          </View>
+        </Card>
+      );
+    }
+
     const image = pickGeneratedImage(note.media);
 
     return (
@@ -72,9 +120,9 @@ export const GeneratedNoteCard = memo(
           {image === null ? null : <NoteImage media={image} />}
 
           <View className="gap-1">
-            <Text variant="label">{faces.question}</Text>
+            <Text variant="label">{faces.kind === CARD_FACE_KIND.TEXT ? faces.question : ''}</Text>
             <Text variant="body" muted>
-              {faces.answer}
+              {faces.kind === CARD_FACE_KIND.TEXT ? faces.answer : ''}
             </Text>
           </View>
 

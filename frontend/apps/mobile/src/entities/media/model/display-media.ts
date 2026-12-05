@@ -100,6 +100,32 @@ export const pickRowImage = (rows: readonly MediaRow[] | undefined): DisplayMedi
   return null;
 };
 
+export const pickRowImageByRemoteId = (
+  rows: readonly MediaRow[] | undefined,
+  remoteId: string,
+): DisplayMedia | null => {
+  for (const row of rows ?? []) {
+    if (row.remoteId === remoteId) {
+      return toDisplayMediaFromRow(row);
+    }
+  }
+
+  return null;
+};
+
+export const pickGeneratedImageById = (
+  items: readonly Media[] | undefined,
+  mediaId: string,
+): DisplayMedia | null => {
+  for (const item of items ?? []) {
+    if (item.mediaId === mediaId) {
+      return toDisplayMediaFromGenerated(item);
+    }
+  }
+
+  return null;
+};
+
 export const pickGeneratedImage = (items: readonly Media[] | undefined): DisplayMedia | null => {
   for (const item of items ?? []) {
     const display = toDisplayMediaFromGenerated(item);

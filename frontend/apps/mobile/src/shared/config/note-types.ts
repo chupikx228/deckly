@@ -8,6 +8,7 @@ export const SUPPORTED_NOTE_TYPES: readonly NoteType[] = [
   NOTE_TYPE.BASIC,
   NOTE_TYPE.BASIC_REVERSED,
   NOTE_TYPE.CLOZE,
+  NOTE_TYPE.IMAGE_OCCLUSION,
 ];
 
 export const GENERATABLE_NOTE_TYPES: readonly NoteType[] = [

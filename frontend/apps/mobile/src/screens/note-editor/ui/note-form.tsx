@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import {
+  CARD_FACE_KIND,
   CLOZE_SYNTAX_EXAMPLE,
   CLOZE_SYNTAX_HINT,
   FORWARD_ORDINAL,
@@ -10,6 +11,8 @@ import {
   getCardFaces,
   safeParseTypedNote,
   validateClozeText,
+  type CardFaces,
+  type TextCardFaces,
 } from '@/entities/note';
 import { NOTE_TYPE } from '@/shared/config';
 import { BackHeader, Button, Card, OptionList, Screen, Text, TextField } from '@/shared/ui';
@@ -29,6 +32,9 @@ export interface NoteFormProps {
   onDelete: () => void;
   onBack: () => void;
 }
+
+const toTextPreview = (faces: CardFaces): TextCardFaces | null =>
+  faces.kind === CARD_FACE_KIND.TEXT ? faces : null;
 
 export const NoteForm = ({ initialValues, isNew, onSave, onDelete, onBack }: NoteFormProps) => {
   const { t } = useTranslation('deck');
@@ -60,7 +66,7 @@ export const NoteForm = ({ initialValues, isNew, onSave, onDelete, onBack }: Not
 
     const [firstOrdinal] = deriveCardOrdinals(typedNote);
 
-    return getCardFaces(typedNote, firstOrdinal ?? FORWARD_ORDINAL);
+    return toTextPreview(getCardFaces(typedNote, firstOrdinal ?? FORWARD_ORDINAL));
   }, [clozeError, typedNote]);
 
   const typeOptions = useMemo(

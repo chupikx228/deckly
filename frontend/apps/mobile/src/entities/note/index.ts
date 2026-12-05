@@ -14,9 +14,13 @@ export {
   countNoteCards,
   deriveCardOrdinals,
   getCardFaces,
+  CARD_FACE_KIND,
   FORWARD_ORDINAL,
   REVERSE_ORDINAL,
   type CardFaces,
+  type CardFaceKind,
+  type TextCardFaces,
+  type OcclusionCardFaces,
 } from './model/card-templates';
 
 export {
