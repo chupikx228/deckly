@@ -1,4 +1,5 @@
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from deckly.config import (
     DEFAULT_DOCUMENT_UPLOAD_READ_TIMEOUT_SECONDS,
     DEFAULT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES,
     DEFAULT_MODERATION_MAX_CONCURRENCY,
+    DEFAULT_OCCLUSION_DRAFTS_PER_JOB,
     DEFAULT_RECORDING_MAX_BYTES,
     DEFAULT_RECORDING_MAX_DURATION_SECONDS,
     DEFAULT_RECORDING_QUEUED_STALE_AFTER_SECONDS,
@@ -36,6 +38,8 @@ from deckly.config import (
     DEFAULT_TRANSCRIPTION_MODEL_DIRECTORY,
     DEFAULT_TRANSCRIPTION_WORKER_MEMORY_BUDGET_BYTES,
     DEFAULT_TRANSCRIPTION_WORKER_METRICS_PORT,
+    DEFAULT_VISION_IMAGE_MAX_BYTES,
+    DEFAULT_VISION_PHASE_DEADLINE_SECONDS,
     DOCUMENT_DOWNLOAD_PEAK_COPIES,
     DOCUMENT_PARSE_WORKING_SET_BYTES,
     DOCUMENT_UPLOAD_MEMORY_SAFETY_MARGIN,
@@ -53,6 +57,7 @@ from deckly.config import (
     MAX_MEDIA_IMAGES,
     MAX_MODERATION_CONCURRENCY,
     MAX_MODERATION_TIMEOUT_SECONDS,
+    MAX_OCCLUSION_DRAFTS_PER_JOB,
     MAX_RECORDING_BYTES,
     MAX_RECORDING_DURATION_SECONDS,
     MAX_RECORDING_UPLOAD_CONCURRENCY,
@@ -61,6 +66,7 @@ from deckly.config import (
     MAX_STORAGE_CONCURRENCY,
     MAX_TRANSCRIPTION_CPU_THREADS,
     MAX_TRANSCRIPTION_DECODE_DEADLINE_SECONDS,
+    MAX_VISION_IMAGE_BYTES,
     MEASURED_TRANSCRIPTION_REAL_TIME_FACTOR,
     MEBIBYTE,
     MEDIA_URL_MIN_VALIDITY_SECONDS,
@@ -71,6 +77,7 @@ from deckly.config import (
     TRANSCRIPTION_ENGINE_WORKING_SET_BYTES,
     TRANSCRIPTION_MEMORY_SAFETY_MARGIN,
     TRANSCRIPTION_WORKER_MAX_JOBS,
+    VISION_IMAGE_PEAK_COPIES,
     WORKER_MAX_JOBS,
     AppSettings,
     CacheSettings,
@@ -2848,3 +2855,238 @@ def test_equal_article_url_limits_at_every_level_are_accepted(clean_environment:
     )
 
     assert settings.article_url_server_fetches_per_window == 7
+
+
+VISION_KEY = "test-vision-key"
+VISION_ENVIRONMENT = {
+    "DECKLY_PROVIDER_VISION_API_KEY": VISION_KEY,
+    "DECKLY_PROVIDER_VISION_MODEL_NAME": "gemini-vision",
+}
+TOPIC_DEADLINES_SECONDS = 40 + 240 + 20 + 15 + 20
+DOCUMENT_DEADLINES_SECONDS = 15 + 1 + 20 + 240 + 20 + 15 + 20
+RECORDING_DEADLINES_SECONDS = 15 + 30 + 540 + 20 + 240 + 20 + 15 + 20
+GENERATION_FLOOR = (
+    max(TOPIC_DEADLINES_SECONDS, DOCUMENT_DEADLINES_SECONDS) + DEFAULT_VISION_PHASE_DEADLINE_SECONDS + 1
+)
+TRANSCRIPTION_FLOOR = RECORDING_DEADLINES_SECONDS + DEFAULT_VISION_PHASE_DEADLINE_SECONDS + 1
+STALE_FLOOR = TRANSCRIPTION_FLOOR + JOB_STORE_TIMEOUT_SECONDS + 1
+ENV_EXAMPLE = Path(__file__).parent.parent / ".env.example"
+COMMENTED_SETTING = re.compile(r"^# (DECKLY_[A-Z_]+)=(\S+)$")
+
+
+def vision_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings:
+    environment = {
+        **VISION_ENVIRONMENT,
+        "DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS": str(GENERATION_FLOOR),
+        "DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS": str(TRANSCRIPTION_FLOOR),
+        **overrides,
+    }
+    return settings_from_environment(monkeypatch, **environment)
+
+
+def test_without_a_vision_key_nothing_changes(clean_environment: pytest.MonkeyPatch) -> None:
+    settings = settings_from_environment(clean_environment)
+
+    assert not settings.providers.vision_enabled
+    assert settings.providers.occlusion_phase_seconds == 0
+    assert settings.limits.generation_job_timeout_seconds == int(ROOMY_JOB_TIMEOUT_SECONDS)
+
+
+def test_vision_key_at_exactly_the_raised_floors_is_accepted(clean_environment: pytest.MonkeyPatch) -> None:
+    settings = vision_settings(clean_environment)
+
+    assert settings.providers.vision_enabled
+    assert settings.generation_job_timeout_floor_seconds == GENERATION_FLOOR
+    assert settings.transcription_job_timeout_floor_seconds == TRANSCRIPTION_FLOOR
+    assert settings.card_deadlines_seconds == 240 + 20 + 15 + 20 + DEFAULT_VISION_PHASE_DEADLINE_SECONDS
+
+
+def test_vision_key_with_the_old_timeouts_names_every_value_to_raise(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="DECKLY_PROVIDER_VISION_API_KEY is set") as raised:
+        vision_settings(
+            clean_environment,
+            DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS=ROOMY_JOB_TIMEOUT_SECONDS,
+            DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS="960",
+            DECKLY_SWEEP_RUNNING_STALE_AFTER_SECONDS="1000",
+        )
+
+    message = str(raised.value)
+    assert (
+        f"DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS to at least {GENERATION_FLOOR}s (it is 336s)" in message
+    )
+    assert (
+        f"DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS to at least {TRANSCRIPTION_FLOOR}s (it is 960s)" in message
+    )
+    assert f"DECKLY_SWEEP_RUNNING_STALE_AFTER_SECONDS to at least {STALE_FLOOR}s (it is 1000s)" in message
+    assert VISION_KEY not in message
+
+
+def test_generation_timeout_one_below_its_floor_names_only_that_value(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="DECKLY_PROVIDER_VISION_API_KEY is set") as raised:
+        vision_settings(
+            clean_environment, DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS=str(GENERATION_FLOOR - 1)
+        )
+
+    message = str(raised.value)
+    assert "DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS" in message
+    assert "DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS" not in message
+
+
+def test_transcription_timeout_one_below_its_floor_names_only_that_value(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="DECKLY_PROVIDER_VISION_API_KEY is set") as raised:
+        vision_settings(
+            clean_environment, DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS=str(TRANSCRIPTION_FLOOR - 1)
+        )
+
+    message = str(raised.value)
+    assert "DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS" in message
+    assert "DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS" not in message
+
+
+def test_transcription_floor_does_not_apply_when_transcription_is_disabled(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    settings = vision_settings(
+        clean_environment,
+        DECKLY_TRANSCRIPTION_ENABLED="false",
+        DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS="960",
+    )
+
+    assert settings.providers.vision_enabled
+
+
+def test_longer_phase_deadline_raises_the_floor_by_the_same_amount(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS to at least"):
+        vision_settings(
+            clean_environment,
+            DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS=str(DEFAULT_VISION_PHASE_DEADLINE_SECONDS + 1),
+        )
+
+
+def test_vision_key_without_a_model_name_is_rejected(clean_environment: pytest.MonkeyPatch) -> None:
+    set_provider_environment(clean_environment)
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_API_KEY", VISION_KEY)
+
+    with pytest.raises(ValidationError, match="DECKLY_PROVIDER_VISION_MODEL_NAME is required"):
+        ProviderSettings()
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_vision_key_is_rejected_rather_than_read_as_unset(
+    clean_environment: pytest.MonkeyPatch, blank: str
+) -> None:
+    set_provider_environment(clean_environment)
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_API_KEY", blank)
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_MODEL_NAME", "gemini-vision")
+
+    with pytest.raises(ValidationError, match="vision_api_key"):
+        ProviderSettings()
+
+
+def test_vision_key_outside_visible_ascii_is_rejected_without_echoing_it(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    set_provider_environment(clean_environment)
+    offending_value = "vision-\N{LATIN SMALL LETTER E WITH ACUTE}"
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_API_KEY", offending_value)
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_MODEL_NAME", "gemini-vision")
+
+    with pytest.raises(ValidationError, match="visible ASCII") as raised:
+        ProviderSettings()
+
+    assert offending_value not in str(raised.value)
+
+
+def test_vision_deadline_shorter_than_one_attempt_is_rejected(clean_environment: pytest.MonkeyPatch) -> None:
+    set_provider_environment(clean_environment)
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_TIMEOUT_SECONDS", "60")
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_DEADLINE_SECONDS", "59")
+
+    with pytest.raises(ValidationError, match="vision deadline"):
+        ProviderSettings()
+
+
+def test_phase_deadline_must_fit_one_download_and_one_vision_attempt(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    set_provider_environment(clean_environment)
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_IMAGE_TIMEOUT_SECONDS", "10")
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_TIMEOUT_SECONDS", "50")
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_DEADLINE_SECONDS", "50")
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS", "60")
+
+    assert ProviderSettings().vision_phase_deadline_seconds == 60
+
+    clean_environment.setenv("DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS", "59")
+    with pytest.raises(ValidationError, match="must fit one image download and one vision attempt"):
+        ProviderSettings()
+
+
+@pytest.mark.parametrize("drafts", [0, MAX_OCCLUSION_DRAFTS_PER_JOB + 1])
+def test_draft_cap_outside_its_bounds_is_rejected(clean_environment: pytest.MonkeyPatch, drafts: int) -> None:
+    with pytest.raises(ValidationError, match="occlusion_drafts_per_job"):
+        vision_settings(clean_environment, DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB=str(drafts))
+
+
+def test_default_occlusion_peak_fits_inside_the_document_job_peak(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    settings = vision_settings(clean_environment)
+
+    assert settings.occlusion_job_peak_bytes == (
+        DEFAULT_OCCLUSION_DRAFTS_PER_JOB * DEFAULT_VISION_IMAGE_MAX_BYTES * VISION_IMAGE_PEAK_COPIES
+    )
+    assert settings.occlusion_job_peak_bytes < settings.limits.document_worker_job_peak_bytes
+
+
+def test_occlusion_peak_past_the_worker_memory_budget_is_rejected(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB") as raised:
+        vision_settings(
+            clean_environment,
+            DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB=str(MAX_OCCLUSION_DRAFTS_PER_JOB),
+            DECKLY_PROVIDER_VISION_IMAGE_MAX_BYTES=str(MAX_VISION_IMAGE_BYTES),
+        )
+
+    assert str(WORKER_MAX_JOBS) in str(raised.value)
+
+
+def documented_vision_block() -> dict[str, str]:
+    return {
+        match.group(1): match.group(2)
+        for line in ENV_EXAMPLE.read_text().splitlines()
+        if (match := COMMENTED_SETTING.match(line)) is not None
+        and ("VISION" in match.group(1) or "JOB_TIMEOUT" in match.group(1) or "OCCLUSION" in match.group(1))
+    }
+
+
+def test_shipped_env_example_with_its_vision_block_enabled_passes_every_startup_check(
+    clean_environment: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text())
+    block = documented_vision_block()
+    for name, value in block.items():
+        clean_environment.setenv(name, value)
+
+    settings = load_settings()
+
+    assert "DECKLY_PROVIDER_VISION_API_KEY" in block
+    assert settings.providers.vision_enabled
+    assert settings.limits.generation_job_timeout_seconds >= settings.generation_job_timeout_floor_seconds
+    assert settings.transcription.job_timeout_seconds >= settings.transcription_job_timeout_floor_seconds
+
+
+def test_shipped_env_example_leaves_vision_off(clean_environment: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    del clean_environment
+    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text())
+
+    assert not load_settings().providers.vision_enabled

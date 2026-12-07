@@ -1,0 +1,668 @@
+{
+  "batchcomplete": true,
+  "continue": {
+    "continue": "gsroffset||",
+    "gsroffset": 10
+  },
+  "limits": {
+    "categories": 500
+  },
+  "query": {
+    "pages": [
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:Human anatomy diagrams labelled with numbers only"
+          },
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/784427",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Heart_numlabels.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"https://en.wikipedia.org/wiki/User:Wapcaplet\" class=\"extiw\" title=\"en:User:Wapcaplet\">Wapcaplet</a>."
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": ":1. Right atrium (Atrium dextra)\n<dl><dd>2. Left atrium (Atrium sinistrum)</dd>\n<dd>3. Superior Vena Cave (Venea cava Superior)</dd>\n<dd>4. Aorta</dd>\n<dd>5. Pulmonary artery</dd>\n<dd>6. Pulmonary vein</dd>\n<dd>7. Mitral valve</dd>\n<dd>8. Aortic valve</dd>\n<dd>9. Left ventricle</dd>\n<dd>10. Right ventricle</dd>\n<dd>11. Inferior Vena Cave (Venea cava Inferior)</dd>\n<dd>12. Tricuspid valve</dd>\n<dd>13. Pulmonary valve</dd></dl>"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 531,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Heart_numlabels.svg/1920px-Heart_numlabels.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 28224,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 1028,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Heart_numlabels.svg/960px-Heart_numlabels.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Heart_numlabels.svg/1920px-Heart_numlabels.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 1028,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Heart_numlabels.svg/960px-Heart_numlabels.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/1/11/Heart_numlabels.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 496
+          }
+        ],
+        "imagerepository": "local",
+        "index": 3,
+        "ns": 6,
+        "pageid": 784427,
+        "title": "File:Heart numlabels.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/1741142",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_(clean).svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "Wnauta"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "Human heart"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 650,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Diagram_of_the_human_heart_%28clean%29.svg/1920px-Diagram_of_the_human_heart_%28clean%29.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 21572,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 960,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Diagram_of_the_human_heart_%28clean%29.svg/960px-Diagram_of_the_human_heart_%28clean%29.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Diagram_of_the_human_heart_%28clean%29.svg/1920px-Diagram_of_the_human_heart_%28clean%29.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 960,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Diagram_of_the_human_heart_%28clean%29.svg/960px-Diagram_of_the_human_heart_%28clean%29.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Diagram_of_the_human_heart_%28clean%29.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 650
+          }
+        ],
+        "imagerepository": "local",
+        "index": 9,
+        "ns": 6,
+        "pageid": 1741142,
+        "title": "File:Diagram of the human heart (clean).svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          },
+          {
+            "ns": 14,
+            "title": "Category:Syriac-language SVG diagrams"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/5075168",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_(cropped)_syc.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"https://de.wikipedia.org/wiki/Benutzer:Jakov\" class=\"extiw\" title=\"de:Benutzer:Jakov\">Jakov</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "Diagram of the human heart translated to Syriac, created by <a href=\"https://en.wikipedia.org/wiki/User:Wapcaplet\" class=\"extiw\" title=\"en:User:Wapcaplet\">Wapcaplet</a> in Sodipodi. Cropped by <a href=\"//commons.wikimedia.org/wiki/User:Yaddah\" title=\"User:Yaddah\">Yaddah</a> to remove white space (this cropping is not the same as Wapcaplet's original crop)."
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 647,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Diagram_of_the_human_heart_%28cropped%29_syc.svg/1920px-Diagram_of_the_human_heart_%28cropped%29_syc.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 1068730,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 876,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Diagram_of_the_human_heart_%28cropped%29_syc.svg/960px-Diagram_of_the_human_heart_%28cropped%29_syc.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Diagram_of_the_human_heart_%28cropped%29_syc.svg/1920px-Diagram_of_the_human_heart_%28cropped%29_syc.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 876,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Diagram_of_the_human_heart_%28cropped%29_syc.svg/960px-Diagram_of_the_human_heart_%28cropped%29_syc.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Diagram_of_the_human_heart_%28cropped%29_syc.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 709
+          }
+        ],
+        "imagerepository": "local",
+        "index": 10,
+        "ns": 6,
+        "pageid": 5075168,
+        "title": "File:Diagram of the human heart (cropped) syc.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:English-language SVG diagrams"
+          },
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/9841860",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Heart_diagram-en.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:ZooFari\" class=\"mw-redirect\" title=\"User:ZooFari\">ZooFari</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "<b><a href=\"https://en.wikipedia.org/wiki/Heart\" class=\"extiw\" title=\"en:Heart\">Heart</a></b> diagram with labels in English. Blue components indicate de-oxygenated blood pathways and red components indicate oxygenated blood pathways.<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\"><span class=\"cite-bracket\">[</span>1<span class=\"cite-bracket\">]</span></a></sup><sup id=\"cite_ref-2\" class=\"reference\"><a href=\"#cite_note-2\"><span class=\"cite-bracket\">[</span>2<span class=\"cite-bracket\">]</span></a></sup>"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 703,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Heart_diagram-en.svg/1920px-Heart_diagram-en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 349859,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 756,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Heart_diagram-en.svg/960px-Heart_diagram-en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Heart_diagram-en.svg/1920px-Heart_diagram-en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 756,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Heart_diagram-en.svg/960px-Heart_diagram-en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Heart_diagram-en.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 893
+          }
+        ],
+        "imagerepository": "local",
+        "index": 1,
+        "ns": 6,
+        "pageid": 9841860,
+        "title": "File:Heart diagram-en.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:English-language diagrams"
+          },
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/9842218",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Heart_diagram_blood_flow_en.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:ZooFari\" class=\"mw-redirect\" title=\"User:ZooFari\">ZooFari</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "<b><a href=\"https://en.wikipedia.org/wiki/Heart\" class=\"extiw\" title=\"en:Heart\">Heart</a></b> diagram with labels in \n<p>English. Blue components indicate de-oxygenated blood pathways and red \ncomponents indicate oxygenated blood pathways. \n</p>\n<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\"><span class=\"cite-bracket\">[</span>1<span class=\"cite-bracket\">]</span></a></sup><sup id=\"cite_ref-2\" class=\"reference\"><a href=\"#cite_note-2\"><span class=\"cite-bracket\">[</span>2<span class=\"cite-bracket\">]</span></a></sup>"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 370,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Heart_diagram_blood_flow_en.svg/1920px-Heart_diagram_blood_flow_en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 96534,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 1076,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Heart_diagram_blood_flow_en.svg/960px-Heart_diagram_blood_flow_en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Heart_diagram_blood_flow_en.svg/1920px-Heart_diagram_blood_flow_en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 1076,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Heart_diagram_blood_flow_en.svg/960px-Heart_diagram_blood_flow_en.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/6/67/Heart_diagram_blood_flow_en.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 330
+          }
+        ],
+        "imagerepository": "local",
+        "index": 5,
+        "ns": 6,
+        "pageid": 9842218,
+        "title": "File:Heart diagram blood flow en.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:Human heart cross-section"
+          },
+          {
+            "ns": 14,
+            "title": "Category:Persian-language diagrams"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/20026653",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Heart_diagram-fa.PNG",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:ZooFari\" class=\"mw-redirect\" title=\"User:ZooFari\">ZooFari</a> edited in Persian by <a href=\"//commons.wikimedia.org/wiki/User:Alborzagros\" title=\"User:Alborzagros\">Alborzagros</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "<b><a href=\"https://en.wikipedia.org/wiki/Heart\" class=\"extiw\" title=\"en:Heart\">Heart</a></b> diagram with labels in Persian language (Farsi). Blue components indicate de-oxygenated blood pathways and red components indicate oxygenated blood pathways.<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\"><span class=\"cite-bracket\">[</span>1<span class=\"cite-bracket\">]</span></a></sup><sup id=\"cite_ref-2\" class=\"reference\"><a href=\"#cite_note-2\"><span class=\"cite-bracket\">[</span>2<span class=\"cite-bracket\">]</span></a></sup>"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 655,
+            "mime": "image/png",
+            "size": 244097,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 749,
+              "loading": "lazy",
+              "src": "https://upload.wikimedia.org/wikipedia/commons/d/da/Heart_diagram-fa.PNG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+              "width": 960
+            },
+            "thumbheight": 749,
+            "thumburl": "https://upload.wikimedia.org/wikipedia/commons/d/da/Heart_diagram-fa.PNG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/d/da/Heart_diagram-fa.PNG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 839
+          }
+        ],
+        "imagerepository": "local",
+        "index": 4,
+        "ns": 6,
+        "pageid": 20026653,
+        "title": "File:Heart diagram-fa.PNG"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:Persian-language SVG diagrams"
+          },
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/20091306",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Heart_diagram-fa.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<ul><li><a href=\"//commons.wikimedia.org/wiki/File:Heart_diagram-en.svg\" title=\"File:Heart diagram-en.svg\">Heart_diagram-en.svg</a>: <a href=\"//commons.wikimedia.org/wiki/User:ZooFari\" class=\"mw-redirect\" title=\"User:ZooFari\">ZooFari</a></li>\n<li>derivative work: <a href=\"//commons.wikimedia.org/wiki/User:4nn1l2\" title=\"User:4nn1l2\">4nn1l2</a></li></ul>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "<b><a href=\"https://en.wikipedia.org/wiki/Heart\" class=\"extiw\" title=\"en:Heart\">Heart</a></b> diagram with labels in Persian. Blue components indicate de-oxygenated blood pathways and red components indicate oxygenated blood pathways.<sup id=\"cite_ref-1\" class=\"reference\"><a href=\"#cite_note-1\"><span class=\"cite-bracket\">[</span>1<span class=\"cite-bracket\">]</span></a></sup><sup id=\"cite_ref-2\" class=\"reference\"><a href=\"#cite_note-2\"><span class=\"cite-bracket\">[</span>2<span class=\"cite-bracket\">]</span></a></sup>"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 703,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4f/Heart_diagram-fa.svg/1920px-Heart_diagram-fa.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 316443,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 756,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4f/Heart_diagram-fa.svg/960px-Heart_diagram-fa.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4f/Heart_diagram-fa.svg/1920px-Heart_diagram-fa.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 756,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4f/Heart_diagram-fa.svg/960px-Heart_diagram-fa.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Heart_diagram-fa.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 893
+          }
+        ],
+        "imagerepository": "local",
+        "index": 2,
+        "ns": 6,
+        "pageid": 20091306,
+        "title": "File:Heart diagram-fa.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/107610022",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_el.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:Jmarchn\" title=\"User:Jmarchn\">Jmarchn</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "Greek translation provided for the original <a href=\"//commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_(cropped).svg\" title=\"File:Diagram of the human heart (cropped).svg\">Diagram of the human heart (cropped).svg</a>"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 640,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Diagram_of_the_human_heart_el.svg/1920px-Diagram_of_the_human_heart_el.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 208180,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 920,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Diagram_of_the_human_heart_el.svg/960px-Diagram_of_the_human_heart_el.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Diagram_of_the_human_heart_el.svg/1920px-Diagram_of_the_human_heart_el.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 920,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Diagram_of_the_human_heart_el.svg/960px-Diagram_of_the_human_heart_el.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/3/3d/Diagram_of_the_human_heart_el.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 668
+          }
+        ],
+        "imagerepository": "local",
+        "index": 7,
+        "ns": 6,
+        "pageid": 107610022,
+        "title": "File:Diagram of the human heart el.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:Azerbaijani-language diagrams"
+          },
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/107621739",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_az.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:Jmarchn\" title=\"User:Jmarchn\">Jmarchn</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "Diagram of the human heart"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 634,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Diagram_of_the_human_heart_az.svg/1920px-Diagram_of_the_human_heart_az.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 102404,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 890,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Diagram_of_the_human_heart_az.svg/960px-Diagram_of_the_human_heart_az.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Diagram_of_the_human_heart_az.svg/1920px-Diagram_of_the_human_heart_az.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 890,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Diagram_of_the_human_heart_az.svg/960px-Diagram_of_the_human_heart_az.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/a/a6/Diagram_of_the_human_heart_az.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 684
+          }
+        ],
+        "imagerepository": "local",
+        "index": 6,
+        "ns": 6,
+        "pageid": 107621739,
+        "title": "File:Diagram of the human heart az.svg"
+      },
+      {
+        "categories": [
+          {
+            "ns": 14,
+            "title": "Category:SVG human heart cross-section"
+          }
+        ],
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/107622273",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_hr.svg",
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:Jmarchn\" title=\"User:Jmarchn\">Jmarchn</a>"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "Diagram of the human heart"
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-sa-3.0"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              }
+            },
+            "height": 634,
+            "mime": "image/svg+xml",
+            "responsiveUrls": {
+              "2": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Diagram_of_the_human_heart_hr.svg/1920px-Diagram_of_the_human_heart_hr.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+            },
+            "size": 213607,
+            "thumbattribs": {
+              "decoding": "async",
+              "height": 890,
+              "loading": "lazy",
+              "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Diagram_of_the_human_heart_hr.svg/960px-Diagram_of_the_human_heart_hr.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+              "srcset": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Diagram_of_the_human_heart_hr.svg/1920px-Diagram_of_the_human_heart_hr.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail 2x",
+              "width": 960
+            },
+            "thumbheight": 890,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Diagram_of_the_human_heart_hr.svg/960px-Diagram_of_the_human_heart_hr.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 960,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/3/36/Diagram_of_the_human_heart_hr.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 684
+          }
+        ],
+        "imagerepository": "local",
+        "index": 8,
+        "ns": 6,
+        "pageid": 107622273,
+        "title": "File:Diagram of the human heart hr.svg"
+      }
+    ]
+  }
+}

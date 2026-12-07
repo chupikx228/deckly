@@ -19,6 +19,7 @@ from deckly.application.ports import (
     IdempotencyScope,
     ImageQuery,
     JobTransition,
+    LocatedOcclusion,
     MissingImage,
     NoteMedia,
     QueueLane,
@@ -36,6 +37,7 @@ from deckly.domain.exceptions import DocumentNotFoundError
 from deckly.domain.generation import Difficulty, Fingerprint, GenerationRequest
 from deckly.domain.job import GenerationJob, JobStage, JobStatus
 from deckly.domain.media import Media, MediaKind
+from deckly.domain.notes.image_occlusion import OcclusionDraft
 from deckly.domain.notes.note import Note
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.regeneration import RegenerationRequest, RejectionReason
@@ -676,6 +678,10 @@ class FakeProviders:
         self.image_queries: tuple[ImageQuery, ...] | None = None
         self.attach: Callable[[tuple[ImageQuery, ...]], tuple[NoteMedia, ...]] = images_for
         self.missing: tuple[MissingImage, ...] = ()
+        self.drafts: tuple[OcclusionDraft, ...] = ()
+        self.unsafe_drafts: set[UUID] = set()
+        self.occlusions: tuple[LocatedOcclusion, ...] = ()
+        self.fetched_drafts: list[tuple[OcclusionDraft, ...]] = []
         self.calls: list[JobStage] = []
         self.received: dict[JobStage, object] = {}
         self.queried: dict[JobStage, SourceQuery] = {}
@@ -708,7 +714,12 @@ class FakeProviders:
         self.generated_for.append(job_id)
         await self._reach(JobStage.GENERATING_CARDS, material)
         queries = queries_for_every_note(self.result) if self.image_queries is None else self.image_queries
-        return GeneratedCards(result=self.result, image_queries=queries)
+        return GeneratedCards(result=self.result, image_queries=queries, occlusion_drafts=self.drafts)
+
+    async def screen_cards(self, job_id: UUID, subject: str, cards: GeneratedCards) -> GeneratedCards:
+        screened = await self.screen(job_id, subject, cards.result)
+        drafts = tuple(draft for draft in cards.occlusion_drafts if draft.client_id not in self.unsafe_drafts)
+        return replace(cards, result=screened, occlusion_drafts=drafts)
 
     async def screen(self, job_id: UUID, subject: str, result: GenerationResult) -> GenerationResult:
         del job_id
@@ -721,12 +732,19 @@ class FakeProviders:
         )
 
     async def fetch(
-        self, job_id: UUID, result: GenerationResult, queries: tuple[ImageQuery, ...]
+        self,
+        job_id: UUID,
+        result: GenerationResult,
+        queries: tuple[ImageQuery, ...],
+        drafts: tuple[OcclusionDraft, ...] = (),
     ) -> FetchedMedia:
         self.fetched_for.append(job_id)
         self.illustrated.append(result)
+        self.fetched_drafts.append(drafts)
         await self._reach(JobStage.FETCHING_MEDIA, queries)
-        return FetchedMedia(attachments=self.attach(queries), missing=self.missing)
+        return FetchedMedia(
+            attachments=self.attach(queries), missing=self.missing, occlusions=self.occlusions
+        )
 
     async def _reach(self, stage: JobStage, received: object) -> None:
         self.calls.append(stage)
@@ -830,6 +848,7 @@ class Harness:
         queue: RecordingJobQueue | None = None,
         *,
         transcription_enabled: bool = True,
+        occlusion_enabled: bool = False,
     ) -> None:
         self.store = InMemoryJobStore() if store is None else store
         self.queue = RecordingJobQueue() if queue is None else queue
@@ -852,6 +871,7 @@ class Harness:
             new_job_id=lambda: next(ids),
             telemetry=telemetry,
             transcription_enabled=transcription_enabled,
+            occlusion_enabled=occlusion_enabled,
         )
         self.get = GetGeneration(store=self.store)
         self.cancel = CancelGeneration(

@@ -10,8 +10,9 @@ from deckly.domain.source import CitationUnit, DocumentSource, WebSource
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
 from deckly.infrastructure.documents.parser import DocumentTextParser
+from deckly.infrastructure.llm.client import LlmPrompt
 from deckly.infrastructure.moderation.moderator import LlmContentModerator
-from deckly.infrastructure.moderation.prompt import build_content_prompt
+from deckly.infrastructure.moderation.prompt import build_screening_prompt
 from deckly.transport.results import GenerationResultBody
 from tests.document_files import TOPIC_TEXT, text_pdf
 from tests.documents import document
@@ -24,6 +25,10 @@ pytestmark = pytest.mark.anyio
 LECTURE = document(1)
 SECOND_TEXT = "A diamond marks a priority road. A white bar on red means no entry for any vehicle."
 DECK = {"title": "Road signs", "description": "From the lecture", "tags": ["signs"]}
+
+
+def content_prompt(result: GenerationResult) -> LlmPrompt:
+    return build_screening_prompt(result.deck, result.notes)
 
 
 async def lecture_material() -> tuple[SourceMaterial, ...]:
@@ -68,7 +73,7 @@ def test_classifier_sees_the_same_prompt_whether_notes_cite_documents_or_the_web
         FULL_RESULT, notes=tuple(replace(note, sources=(DOCUMENT_SOURCE,)) for note in FULL_RESULT.notes)
     )
 
-    assert build_content_prompt(from_documents) == build_content_prompt(FULL_RESULT)
+    assert content_prompt(from_documents) == content_prompt(FULL_RESULT)
 
 
 async def test_moderator_screens_document_cited_notes_and_keeps_their_citations() -> None:

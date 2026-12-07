@@ -9,7 +9,6 @@ from deckly.domain.notes.registry import fields_type_for
 from deckly.domain.source import SourceQuery
 from deckly.domain.text import collapse_whitespace, is_blank, is_uuid_v4
 
-UNGENERATABLE_NOTE_TYPES = frozenset({NoteType.IMAGE_OCCLUSION})
 MIN_CARD_COUNT = 5
 MAX_CARD_COUNT = 200
 
@@ -101,12 +100,6 @@ class GenerationRequest:
                 raise InvalidGenerationRequestError(message) from error
         if NoteType.IMAGE_OCCLUSION in self.note_types and not self.include_images:
             message = f"note type {NoteType.IMAGE_OCCLUSION} is only generated with includeImages"
-            raise InvalidGenerationRequestError(message)
-        ungeneratable = [
-            str(note_type) for note_type in self.note_types if note_type in UNGENERATABLE_NOTE_TYPES
-        ]
-        if ungeneratable:
-            message = f"note types {ungeneratable} are not generated yet"
             raise InvalidGenerationRequestError(message)
 
     def source_kind(self, document: Document | None) -> SourceKind:

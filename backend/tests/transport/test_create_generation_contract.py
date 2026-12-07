@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from deckly.application.exceptions import UpstreamUnavailableError
-from deckly.domain.generation import UNGENERATABLE_NOTE_TYPES
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.notes.registry import NOTE_FIELDS_BY_TYPE
 from deckly.main import API_PREFIX
@@ -31,8 +30,9 @@ VALID_HEADERS = {"Idempotency-Key": IDEMPOTENCY_KEY, "X-Client-Id": CLIENT_ID}
 MINIMAL = {"topic": "Road signs", "language": "ru", "cardCount": 40}
 TEST_CLIENT_ADDRESS = "testclient"
 REGISTERED_NOTE_TYPES = [str(note_type) for note_type in NOTE_FIELDS_BY_TYPE]
+NEEDS_A_VISION_PROVIDER = frozenset({NoteType.IMAGE_OCCLUSION})
 GENERATABLE_NOTE_TYPES = [
-    str(note_type) for note_type in NOTE_FIELDS_BY_TYPE if note_type not in UNGENERATABLE_NOTE_TYPES
+    str(note_type) for note_type in NOTE_FIELDS_BY_TYPE if note_type not in NEEDS_A_VISION_PROVIDER
 ]
 
 
@@ -702,3 +702,57 @@ def test_document_the_client_cannot_use_is_a_declared_404_that_spends_no_quota(h
 def test_body_schema_itself_requires_exactly_one_source_before_the_domain_sees_it(payload: object) -> None:
     with pytest.raises(ValidationError, match="exactly one of topic and documentId"):
         generations.GenerationRequestBody.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        with_(noteTypes=["image_occlusion"], includeImages=True),
+        with_(noteTypes=["basic", "image_occlusion"], includeImages=True),
+        with_(noteTypes=REGISTERED_NOTE_TYPES, includeImages=True),
+    ],
+    ids=["alone", "with another type", "every registered type"],
+)
+def test_image_occlusion_with_images_is_accepted_when_the_server_has_a_vision_provider(
+    payload: dict[str, object],
+) -> None:
+    harness = Harness(occlusion_enabled=True)
+
+    response = post(build_client(harness), payload)
+
+    assert_created(response)
+    assert len(harness.queue.enqueued) == 1
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [with_(noteTypes=["image_occlusion"], includeImages=False), with_(noteTypes=["image_occlusion"])],
+    ids=["false", "omitted"],
+)
+def test_image_occlusion_without_images_is_refused_even_with_a_vision_provider(
+    payload: dict[str, object],
+) -> None:
+    harness = Harness(occlusion_enabled=True)
+
+    assert_validation_failed(post(build_client(harness), payload))
+    assert harness.store.jobs == {}
+
+
+def test_replay_of_an_occlusion_request_after_vision_was_switched_off_is_validation_failed() -> None:
+    enabled = Harness(occlusion_enabled=True)
+    payload = with_(noteTypes=["image_occlusion"], includeImages=True)
+    assert_created(post(build_client(enabled), payload))
+    disabled = Harness(enabled.store, enabled.queue, occlusion_enabled=False)
+
+    assert_validation_failed(post(build_client(disabled), payload))
+
+
+def test_reusing_the_key_of_an_occlusion_request_for_another_body_is_a_conflict() -> None:
+    harness = Harness(occlusion_enabled=True)
+    client = build_client(harness)
+    assert_created(post(client, with_(noteTypes=["image_occlusion"], includeImages=True)))
+
+    response = post(client, MINIMAL)
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert response.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"

@@ -6,13 +6,28 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from deckly.application.exceptions import UpstreamUnavailableError
-from deckly.application.ports import FetchedMedia, ImageQuery, MissingImage, MissingImageReason, NoteMedia
-from deckly.domain.deck import GenerationResult
+from deckly.application.ports import (
+    FetchedMedia,
+    ImageQuery,
+    LocatedOcclusion,
+    MissingImage,
+    MissingImageReason,
+    NoteMedia,
+)
+from deckly.domain.deck import Deck, GenerationResult
+from deckly.domain.media import Media
+from deckly.domain.notes.image_occlusion import OcclusionDraft
 from deckly.domain.notes.note import Note
 from deckly.infrastructure.media.client import ImageCandidate, ImageSearch, ImageSearchClient, MediaError
 from deckly.infrastructure.media.judging import CandidateJudge, Omitted, Shortlist, ShortlistedImage, Verdict
 from deckly.infrastructure.media.licensing import licensed_image
 from deckly.infrastructure.resilience import CallSize, ResilientCaller
+from deckly.infrastructure.vision.locator import (
+    FAILED_DRAFT_OUTCOMES,
+    DraftOutcome,
+    LocatedDraft,
+    OcclusionStage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +85,58 @@ def omitted_notes(shortlists: Iterable[Shortlist], verdicts: Iterable[Verdict]) 
     )
 
 
-def finished_outcome(task: asyncio.Task[SearchOutcome]) -> SearchOutcome | None:
+def finished_outcome[T](task: asyncio.Task[T]) -> T | None:
     if not task.done() or task.cancelled() or task.exception() is not None:
         return None
     return task.result()
+
+
+def draft_queries(drafts: tuple[OcclusionDraft, ...]) -> tuple[ImageQuery, ...]:
+    return tuple(ImageQuery(client_id=draft.client_id, text=draft.diagram) for draft in drafts)
+
+
+def searched_for(searched: SearchRound, client_ids: frozenset[UUID]) -> SearchRound:
+    return SearchRound(
+        outcomes=tuple(outcome for outcome in searched.outcomes if outcome.query.client_id in client_ids),
+        abandoned=tuple(query for query in searched.abandoned if query.client_id in client_ids),
+        deadline_reached=searched.deadline_reached,
+    )
+
+
+def unlocated_outcome(
+    draft: OcclusionDraft, searched: SearchRound, picked: frozenset[UUID], omitted: frozenset[UUID]
+) -> DraftOutcome | None:
+    if any(query.client_id == draft.client_id for query in searched.abandoned):
+        return DraftOutcome.DEADLINE
+    failed = any(
+        outcome.query.client_id == draft.client_id and outcome.failure is not None
+        for outcome in searched.outcomes
+    )
+    if failed:
+        return DraftOutcome.SEARCH_FAILED
+    if draft.client_id in omitted:
+        return DraftOutcome.JUDGE_FAILED
+    if draft.client_id not in picked:
+        return DraftOutcome.NO_HIT
+    return None
+
+
+def missing_draft(client_id: UUID, outcome: DraftOutcome) -> MissingImage:
+    reason = MissingImageReason.FAILED if outcome in FAILED_DRAFT_OUTCOMES else MissingImageReason.REJECTED
+    return MissingImage(client_id=client_id, reason=reason)
+
+
+@dataclass(frozen=True, slots=True)
+class DraftSearch:
+    searched: SearchRound
+    picks: tuple[NoteMedia, ...]
+    omitted: frozenset[UUID]
+
+
+@dataclass(frozen=True, slots=True)
+class Occluded:
+    occlusions: tuple[LocatedOcclusion, ...] = ()
+    missing: tuple[MissingImage, ...] = ()
 
 
 def missing_images(
@@ -106,16 +169,37 @@ class CommonsMediaFetcher:
     judge: CandidateJudge
     new_id: Callable[[], UUID]
     limits: MediaLimits
+    occlusion: OcclusionStage | None = None
 
     async def fetch(
-        self, _job_id: UUID, result: GenerationResult, queries: tuple[ImageQuery, ...]
+        self,
+        _job_id: UUID,
+        result: GenerationResult,
+        queries: tuple[ImageQuery, ...],
+        drafts: tuple[OcclusionDraft, ...] = (),
     ) -> FetchedMedia:
         notes = {note.client_id: note for note in result.notes}
         illustrable = (query for query in queries if query.client_id in notes)
-        searched = await self._search_all(one_query_per_note(illustrable, self.limits.max_images))
-        shortlists = self._shortlist(searched.outcomes, notes)
+        located = self._locatable(drafts)
+        note_queries = one_query_per_note(illustrable, self.limits.max_images)
+        searched = await self._search_all((*note_queries, *draft_queries(located)))
+        subjects: dict[UUID, Note | OcclusionDraft] = {
+            **notes,
+            **{draft.client_id: draft for draft in located},
+        }
+        shortlists = self._shortlist(searched.outcomes, subjects)
         verdicts = await self.judge.rank(result.deck, shortlists) if shortlists else ()
-        attachments = chosen(shortlists, verdicts)
+        picks = chosen(shortlists, verdicts)
+        draft_ids = frozenset(draft.client_id for draft in located)
+        attachments = tuple(pick for pick in picks if pick.client_id not in draft_ids)
+        omitted = omitted_notes(shortlists, verdicts)
+        found = DraftSearch(searched=searched_for(searched, draft_ids), picks=picks, omitted=omitted)
+        occluded = await self._occlude(result.deck, located, found)
+        unlocatable = tuple(
+            missing_draft(draft.client_id, DraftOutcome.VISION_FAILED)
+            for draft in drafts
+            if draft not in located
+        )
         failures = Counter(outcome.failure for outcome in searched.outcomes if outcome.failure is not None)
         logger.log(
             logging.WARNING if failures or searched.deadline_reached else logging.INFO,
@@ -129,11 +213,78 @@ class CommonsMediaFetcher:
                 "deadline_reached": searched.deadline_reached,
             },
         )
-        omitted = omitted_notes(shortlists, verdicts)
-        return FetchedMedia(attachments=attachments, missing=missing_images(searched, attachments, omitted))
+        note_ids = frozenset(notes)
+        return FetchedMedia(
+            attachments=attachments,
+            missing=(
+                *missing_images(searched_for(searched, note_ids), attachments, omitted),
+                *occluded.missing,
+                *unlocatable,
+            ),
+            occlusions=occluded.occlusions,
+        )
 
     async def aclose(self) -> None:
-        await self.client.aclose()
+        try:
+            await self.client.aclose()
+        finally:
+            if self.occlusion is not None:
+                await self.occlusion.locator.aclose()
+
+    def _locatable(self, drafts: tuple[OcclusionDraft, ...]) -> tuple[OcclusionDraft, ...]:
+        if self.occlusion is None:
+            if drafts:
+                logger.warning("occlusion_unavailable", extra={"occlusion_drafts": len(drafts)})
+            return ()
+        return drafts[: self.occlusion.max_drafts]
+
+    async def _occlude(self, deck: Deck, drafts: tuple[OcclusionDraft, ...], found: DraftSearch) -> Occluded:
+        if self.occlusion is None or not drafts:
+            return Occluded()
+        images = {pick.client_id: pick.media for pick in found.picks}
+        outcomes: dict[UUID, DraftOutcome] = {}
+        pending: list[tuple[OcclusionDraft, Media]] = []
+        for draft in drafts:
+            unlocated = unlocated_outcome(draft, found.searched, frozenset(images), found.omitted)
+            if unlocated is None:
+                pending.append((draft, images[draft.client_id]))
+            else:
+                outcomes[draft.client_id] = unlocated
+        located = await self._locate_all(deck, tuple(pending), self.occlusion)
+        for draft, _ in pending:
+            outcomes[draft.client_id] = located[draft.client_id].outcome
+        self.occlusion.record(tuple(outcomes[draft.client_id] for draft in drafts))
+        logger.info(
+            "occlusion_drafts_located",
+            extra={"occlusion_drafts": len(drafts), "outcomes": dict(Counter(outcomes.values()))},
+        )
+        return Occluded(
+            occlusions=tuple(
+                occlusion for draft in located.values() if (occlusion := draft.occlusion) is not None
+            ),
+            missing=tuple(
+                missing_draft(client_id, outcome)
+                for client_id, outcome in outcomes.items()
+                if outcome is not DraftOutcome.ATTACHED
+            ),
+        )
+
+    async def _locate_all(
+        self, deck: Deck, pending: tuple[tuple[OcclusionDraft, Media], ...], stage: OcclusionStage
+    ) -> dict[UUID, LocatedDraft]:
+        tasks: list[asyncio.Task[LocatedDraft]] = []
+        try:
+            async with asyncio.timeout(stage.deadline_seconds), asyncio.TaskGroup() as group:
+                tasks.extend(
+                    group.create_task(stage.locator.locate(deck, draft, media)) for draft, media in pending
+                )
+        except TimeoutError:
+            logger.warning("occlusion_deadline_reached", extra={"deadline_seconds": stage.deadline_seconds})
+        settled = (finished_outcome(task) for task in tasks)
+        return {
+            draft.client_id: LocatedDraft(outcome=DraftOutcome.DEADLINE) if located is None else located
+            for (draft, _), located in zip(pending, settled, strict=True)
+        }
 
     async def _search_all(self, queries: tuple[ImageQuery, ...]) -> SearchRound:
         gate = asyncio.Semaphore(self.limits.max_concurrency)
@@ -165,7 +316,7 @@ class CommonsMediaFetcher:
         return SearchOutcome(query=query, candidates=candidates)
 
     def _shortlist(
-        self, outcomes: Iterable[SearchOutcome], notes: Mapping[UUID, Note]
+        self, outcomes: Iterable[SearchOutcome], notes: Mapping[UUID, Note | OcclusionDraft]
     ) -> tuple[Shortlist, ...]:
         shortlists: list[Shortlist] = []
         for outcome in outcomes:

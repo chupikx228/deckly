@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from deckly.application.ports import SourceMaterial
 from deckly.domain.generation import Difficulty, GenerationRequest
 from deckly.domain.text import strip_unstorable
-from deckly.infrastructure.card_generator.note_types import NoteTypeHandler
+from deckly.infrastructure.card_generator.note_types import PromptedNoteType
 from deckly.infrastructure.llm.client import LlmPrompt
 
 SYSTEM_INTRODUCTION = (
@@ -54,7 +54,7 @@ def note_keys(*, include_images: bool) -> str:
     return SYSTEM_INTRODUCTION + IMAGE_KEY if include_images else SYSTEM_INTRODUCTION
 
 
-def system_prompt(handlers: Sequence[NoteTypeHandler], *, include_images: bool) -> str:
+def system_prompt(handlers: Sequence[PromptedNoteType], *, include_images: bool) -> str:
     return SECTION_BREAK.join(
         [
             note_keys(include_images=include_images),
@@ -74,7 +74,7 @@ def material_entry(number: int, entry: SourceMaterial) -> str:
 
 
 def user_prompt(
-    request: GenerationRequest, material: Sequence[SourceMaterial], handlers: Sequence[NoteTypeHandler]
+    request: GenerationRequest, material: Sequence[SourceMaterial], handlers: Sequence[PromptedNoteType]
 ) -> str:
     note_types = LIST_SEPARATOR.join(handler.note_type for handler in handlers)
     request_section = (
@@ -99,7 +99,7 @@ def expected_output_tokens(request: GenerationRequest) -> int:
 
 
 def build_prompt(
-    request: GenerationRequest, material: Sequence[SourceMaterial], handlers: Sequence[NoteTypeHandler]
+    request: GenerationRequest, material: Sequence[SourceMaterial], handlers: Sequence[PromptedNoteType]
 ) -> LlmPrompt:
     return LlmPrompt(
         system=system_prompt(handlers, include_images=request.include_images),

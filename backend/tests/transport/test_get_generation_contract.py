@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from deckly.domain.deck import Deck, GenerationResult
 from deckly.domain.job import STAGE_ORDER, FailureCode, GenerationJob, JobStage, Progress, Running
+from deckly.domain.notes.image_occlusion import ImageOcclusionFields
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.notes.registry import NOTE_FIELDS_BY_TYPE
 from deckly.main import API_PREFIX
@@ -531,3 +532,26 @@ def test_wrong_method_on_the_job_route_is_method_not_allowed(method: str) -> Non
 
     assert_problem(response, HTTPStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED")
     assert response.headers["allow"] == "GET"
+
+
+def labelled_result() -> GenerationResult:
+    [occluded] = [note for note in FULL_RESULT.notes if isinstance(note.fields, ImageOcclusionFields)]
+    assert isinstance(occluded.fields, ImageOcclusionFields)
+    first, *rest = occluded.fields.regions
+    fields = replace(occluded.fields, regions=(replace(first, label="Aorta"), *rest))
+    notes = tuple(replace(note, fields=fields) if note is occluded else note for note in FULL_RESULT.notes)
+    return replace(FULL_RESULT, notes=notes)
+
+
+def test_region_label_is_sent_when_present_and_omitted_rather_than_null_when_absent() -> None:
+    result = assert_polled(poll_stored(succeeded(labelled_result())))["result"]
+    assert isinstance(result, dict)
+    notes = result["notes"]
+    assert isinstance(notes, list)
+    [note] = [note for note in notes if note["noteType"] == "image_occlusion"]
+
+    assert note["fields"]["regions"] == [
+        {"ordinal": 1, "x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2, "label": "Aorta"},
+        {"ordinal": 3, "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5},
+    ]
+    assert spec_errors("GeneratedNote", note) == []

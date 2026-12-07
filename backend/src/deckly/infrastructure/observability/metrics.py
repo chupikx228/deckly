@@ -10,6 +10,7 @@ DOCUMENT_UPLOAD_GATE = "document_upload"
 RECORDING_UPLOAD_GATE = "recording_upload"
 RECORDING_URL_GATE = "recording_url"
 ARTICLE_URL_GATE = "article_url"
+VISION_GATE = "vision"
 REAL_TIME_FACTOR_BUCKETS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5)
 PROVIDER_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 90.0, 180.0)
 
@@ -67,6 +68,7 @@ class Metrics:
     article_url_truncations: Counter
     transcription_real_time_factor: Histogram
     recording_decode_truncations: Counter
+    occlusion_drafts: Counter
 
 
 def create_metrics() -> Metrics:
@@ -217,6 +219,13 @@ def create_metrics() -> Metrics:
         recording_decode_truncations=Counter(
             "deckly_recording_decode_truncations",
             "Recordings whose decoded audio ran past the duration cap and was cut there.",
+            registry=registry,
+        ),
+        occlusion_drafts=Counter(
+            "deckly_occlusion_drafts",
+            "Image-occlusion drafts the media stage finished, by outcome: attached, rejected for a reason, "
+            "or failed for a cause.",
+            ["outcome"],
             registry=registry,
         ),
     )

@@ -3,17 +3,18 @@ import json
 import logging
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from itertools import batched
 from types import MappingProxyType
 from uuid import UUID
 
 from deckly.application.exceptions import UpstreamUnavailableError
-from deckly.application.ports import ContentModerator, SourceMaterial
+from deckly.application.ports import ContentModerator, GeneratedCards, SourceMaterial
 from deckly.domain.deck import Deck, GenerationResult
 from deckly.domain.document import Document
 from deckly.domain.generation import GenerationRequest
+from deckly.domain.notes.image_occlusion import OcclusionDraft
 from deckly.domain.notes.note import Note
 from deckly.domain.regeneration import RegenerationRequest
 from deckly.domain.source import SourceQuery
@@ -22,9 +23,9 @@ from deckly.infrastructure.card_generator.extraction import first_opening
 from deckly.infrastructure.card_generator.untrusted import JsonObject, as_object
 from deckly.infrastructure.llm.client import LlmClient, LlmError, LlmReply, LlmStop
 from deckly.infrastructure.moderation.prompt import (
-    build_content_prompt,
     build_material_prompt,
     build_regeneration_screening_prompt,
+    build_screening_prompt,
     build_topic_prompt,
     note_number,
 )
@@ -35,7 +36,9 @@ logger = logging.getLogger(__name__)
 NO_DECK_REPLACEMENT = None
 CONFLICTING_VALUE = None
 NOTES_PER_CONTENT_CHECK = 50
-NO_NOTES: tuple[Note, ...] = ()
+NO_NOTES: tuple[Note | OcclusionDraft, ...] = ()
+
+type ScreenedItem = Note | OcclusionDraft
 
 
 class Verdict(StrEnum):
@@ -64,7 +67,7 @@ class ContentCheck:
     stop: LlmStop
     verdicts: ContentVerdicts
 
-    def judged(self, notes: Sequence[Note]) -> list[Verdict | None]:
+    def judged(self, notes: Sequence[ScreenedItem]) -> list[Verdict | None]:
         return [self.verdicts.notes.get(note_number(index)) for index in range(len(notes))]
 
 
@@ -186,32 +189,42 @@ class LlmMaterialModerator:
 class LlmContentModerator:
     llm: LlmClient
 
-    async def screen(self, _job_id: UUID, subject: str, result: GenerationResult) -> GenerationResult:
-        batches = tuple(batched(result.notes, NOTES_PER_CONTENT_CHECK)) or (NO_NOTES,)
+    async def screen(self, job_id: UUID, subject: str, result: GenerationResult) -> GenerationResult:
+        screened = await self.screen_cards(job_id, subject, GeneratedCards(result=result))
+        return screened.result
+
+    async def screen_cards(self, _job_id: UUID, subject: str, cards: GeneratedCards) -> GeneratedCards:
+        result = cards.result
+        items: tuple[ScreenedItem, ...] = (*result.notes, *cards.occlusion_drafts)
+        batches = tuple(batched(items, NOTES_PER_CONTENT_CHECK)) or (NO_NOTES,)
         checks = await self._check_all(result.deck, batches)
         judged = [
             verdict for check, batch in zip(checks, batches, strict=True) for verdict in check.judged(batch)
         ]
-        kept = tuple(
-            note for note, verdict in zip(result.notes, judged, strict=True) if verdict is Verdict.ALLOW
-        )
+        allowed = [item for item, verdict in zip(items, judged, strict=True) if verdict is Verdict.ALLOW]
+        kept = tuple(item for item in allowed if isinstance(item, Note))
+        kept_drafts = tuple(item for item in allowed if isinstance(item, OcclusionDraft))
         deck_allowed = all(check.verdicts.deck is Verdict.ALLOW for check in checks)
         logger.log(
-            logging.INFO if len(kept) == len(result.notes) and deck_allowed else logging.WARNING,
+            logging.INFO if len(allowed) == len(items) and deck_allowed else logging.WARNING,
             "content_screened",
             extra={
                 "reply_stops": [check.stop for check in checks],
                 "screened_notes": len(result.notes),
                 "kept_notes": len(kept),
+                "screened_occlusion_drafts": len(cards.occlusion_drafts),
+                "kept_occlusion_drafts": len(kept_drafts),
                 "blocked_notes": judged.count(Verdict.BLOCK),
                 "unjudged_notes": judged.count(None),
                 "deck_replaced": not deck_allowed,
             },
         )
         deck = result.deck if deck_allowed else repair_deck(NO_DECK_REPLACEMENT, subject)
-        return GenerationResult(deck=deck, notes=kept)
+        return replace(cards, result=GenerationResult(deck=deck, notes=kept), occlusion_drafts=kept_drafts)
 
-    async def _check_all(self, deck: Deck, batches: tuple[tuple[Note, ...], ...]) -> tuple[ContentCheck, ...]:
+    async def _check_all(
+        self, deck: Deck, batches: tuple[tuple[ScreenedItem, ...], ...]
+    ) -> tuple[ContentCheck, ...]:
         try:
             async with asyncio.TaskGroup() as group:
                 tasks = [group.create_task(self._check(deck, batch)) for batch in batches]
@@ -220,9 +233,9 @@ class LlmContentModerator:
             raise first from first.__cause__
         return tuple(task.result() for task in tasks)
 
-    async def _check(self, deck: Deck, notes: tuple[Note, ...]) -> ContentCheck:
+    async def _check(self, deck: Deck, notes: tuple[ScreenedItem, ...]) -> ContentCheck:
         with moderation_faults_as_upstream({"subject": "content"}):
-            reply = await self.llm.complete(build_content_prompt(GenerationResult(deck=deck, notes=notes)))
+            reply = await self.llm.complete(build_screening_prompt(deck, notes))
             return ContentCheck(stop=reply.stop, verdicts=content_verdicts(reply))
 
 

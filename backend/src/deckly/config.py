@@ -106,6 +106,24 @@ DEFAULT_TRANSCRIPTION_WORKER_MEMORY_BUDGET_BYTES = 2560 * MEBIBYTE
 DEFAULT_TRANSCRIPTION_WORKER_METRICS_PORT = 9465
 TRANSCRIPTION_BACKLOG_ALERT_JOBS = 8
 DEFAULT_RECORDING_QUEUED_STALE_AFTER_SECONDS = 3 * MINUTES_PER_HOUR * SECONDS_PER_MINUTE
+DEFAULT_VISION_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_VISION_MAX_OUTPUT_TOKENS = 2048
+DEFAULT_VISION_TIMEOUT_SECONDS = 90
+DEFAULT_VISION_DEADLINE_SECONDS = 120
+DEFAULT_VISION_MAX_ATTEMPTS = 2
+DEFAULT_VISION_RETRY_BASE_DELAY_SECONDS = 1
+DEFAULT_VISION_RETRY_MAX_DELAY_SECONDS = 4
+DEFAULT_VISION_CIRCUIT_FAILURE_THRESHOLD = 5
+DEFAULT_VISION_CIRCUIT_RESET_SECONDS = 30
+DEFAULT_VISION_MAX_CONCURRENCY = 2
+MAX_VISION_CONCURRENCY = 8
+DEFAULT_VISION_PHASE_DEADLINE_SECONDS = 150
+DEFAULT_VISION_IMAGE_MAX_BYTES = 4 * MEBIBYTE
+MAX_VISION_IMAGE_BYTES = 16 * MEBIBYTE
+DEFAULT_VISION_IMAGE_TIMEOUT_SECONDS = 8
+DEFAULT_OCCLUSION_DRAFTS_PER_JOB = 3
+MAX_OCCLUSION_DRAFTS_PER_JOB = 10
+VISION_IMAGE_PEAK_COPIES = 5
 BUCKET_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
 ROOT_PATH = "/"
 
@@ -240,6 +258,33 @@ class ProviderSettings(BaseSettings):
     storage_circuit_failure_threshold: PositiveInt
     storage_circuit_reset_seconds: PositiveInt
     storage_max_concurrency: Annotated[int, Field(ge=1, le=MAX_STORAGE_CONCURRENCY)]
+    vision_api_key: SecretStr | None = None
+    vision_base_url: AnyHttpUrl = AnyHttpUrl(DEFAULT_VISION_BASE_URL)
+    vision_model_name: str | None = None
+    vision_max_output_tokens: PositiveInt = DEFAULT_VISION_MAX_OUTPUT_TOKENS
+    vision_timeout_seconds: PositiveInt = DEFAULT_VISION_TIMEOUT_SECONDS
+    vision_deadline_seconds: PositiveInt = DEFAULT_VISION_DEADLINE_SECONDS
+    vision_max_attempts: PositiveInt = DEFAULT_VISION_MAX_ATTEMPTS
+    vision_retry_base_delay_seconds: PositiveInt = DEFAULT_VISION_RETRY_BASE_DELAY_SECONDS
+    vision_retry_max_delay_seconds: PositiveInt = DEFAULT_VISION_RETRY_MAX_DELAY_SECONDS
+    vision_circuit_failure_threshold: PositiveInt = DEFAULT_VISION_CIRCUIT_FAILURE_THRESHOLD
+    vision_circuit_reset_seconds: PositiveInt = DEFAULT_VISION_CIRCUIT_RESET_SECONDS
+    vision_max_concurrency: Annotated[int, Field(ge=1, le=MAX_VISION_CONCURRENCY)] = (
+        DEFAULT_VISION_MAX_CONCURRENCY
+    )
+    vision_phase_deadline_seconds: PositiveInt = DEFAULT_VISION_PHASE_DEADLINE_SECONDS
+    vision_image_max_bytes: Annotated[int, Field(ge=1, le=MAX_VISION_IMAGE_BYTES)] = (
+        DEFAULT_VISION_IMAGE_MAX_BYTES
+    )
+    vision_image_timeout_seconds: PositiveInt = DEFAULT_VISION_IMAGE_TIMEOUT_SECONDS
+
+    @property
+    def vision_enabled(self) -> bool:
+        return self.vision_api_key is not None
+
+    @property
+    def occlusion_phase_seconds(self) -> int:
+        return self.vision_phase_deadline_seconds if self.vision_enabled else 0
 
     def moderation_gate_wait_per_stage_seconds(self, concurrent_jobs: int) -> int:
         calls_ahead = concurrent_jobs * MAX_MODERATION_CHUNKS_PER_JOB - 1
@@ -265,10 +310,10 @@ class ProviderSettings(BaseSettings):
             TRANSCRIPTION_WORKER_MAX_JOBS
         )
 
-    @field_validator("model_api_key", "search_api_key", "storage_secret_access_key")
+    @field_validator("model_api_key", "search_api_key", "storage_secret_access_key", "vision_api_key")
     @classmethod
-    def require_visible_ascii_key(cls, key: SecretStr) -> SecretStr:
-        if not is_visible_ascii(key.get_secret_value()):
+    def require_visible_ascii_key(cls, key: SecretStr | None) -> SecretStr | None:
+        if key is not None and not is_visible_ascii(key.get_secret_value()):
             message = "api keys may only contain visible ASCII characters"
             raise ValueError(message)
         return key
@@ -343,6 +388,30 @@ class ProviderSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def require_a_vision_model_with_a_vision_key(self) -> Self:
+        if self.vision_enabled and self.vision_model_name is None:
+            message = (
+                "DECKLY_PROVIDER_VISION_MODEL_NAME is required when DECKLY_PROVIDER_VISION_API_KEY is set"
+            )
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def require_vision_deadlines_to_fit_one_attempt(self) -> Self:
+        if self.vision_deadline_seconds < self.vision_timeout_seconds:
+            message = "vision deadline must be at least the timeout of a single attempt"
+            raise ValueError(message)
+        one_draft = self.vision_image_timeout_seconds + self.vision_timeout_seconds
+        if self.vision_phase_deadline_seconds < one_draft:
+            message = (
+                f"the vision phase deadline ({self.vision_phase_deadline_seconds}s) must fit one image "
+                f"download and one vision attempt ({self.vision_image_timeout_seconds}s + "
+                f"{self.vision_timeout_seconds}s = {one_draft}s)"
+            )
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
     def require_moderation_deadline_to_fit_one_attempt(self) -> Self:
         if self.moderation_filter_deadline_seconds < self.moderation_filter_timeout_seconds:
             message = "moderation filter deadline must be at least the timeout of a single attempt"
@@ -409,6 +478,9 @@ class LimitSettings(BaseSettings):
     )
     article_url_server_fetches_per_window: PositiveInt = DEFAULT_ARTICLE_URL_SERVER_FETCHES_PER_WINDOW
     article_url_window_seconds: PositiveInt = DEFAULT_ARTICLE_URL_WINDOW_SECONDS
+    occlusion_drafts_per_job: Annotated[int, Field(ge=1, le=MAX_OCCLUSION_DRAFTS_PER_JOB)] = (
+        DEFAULT_OCCLUSION_DRAFTS_PER_JOB
+    )
 
     @property
     def document_worker_job_peak_bytes(self) -> int:
@@ -656,7 +728,32 @@ class Settings:
             self.providers.model_deadline_seconds
             + self.providers.media_deadline_seconds
             + self.providers.media_judge_deadline_seconds
+            + self.providers.occlusion_phase_seconds
             + self.providers.moderation_filter_deadline_seconds
+        )
+
+    @property
+    def generation_job_timeout_floor_seconds(self) -> int:
+        topic = self.topic_deadlines_seconds + self.providers.moderation_gate_worst_case_wait_seconds
+        document = (
+            self.document_deadlines_seconds + self.providers.document_moderation_gate_worst_case_wait_seconds
+        )
+        return max(topic, document) + 1
+
+    @property
+    def transcription_job_timeout_floor_seconds(self) -> int:
+        return (
+            self.recording_deadlines_seconds
+            + self.providers.recording_moderation_gate_worst_case_wait_seconds
+            + 1
+        )
+
+    @property
+    def occlusion_job_peak_bytes(self) -> int:
+        return (
+            self.limits.occlusion_drafts_per_job
+            * self.providers.vision_image_max_bytes
+            * VISION_IMAGE_PEAK_COPIES
         )
 
     @property
@@ -715,10 +812,69 @@ class Settings:
         return max(self.limits.generation_job_timeout_seconds, self.transcription.job_timeout_seconds)
 
     def __post_init__(self) -> None:
+        if self.providers.vision_enabled:
+            self._require_vision_budgets()
         self._require_generation_budgets()
         if self.transcription.enabled:
             self._require_transcription_budgets()
         self._require_housekeeping_budgets()
+
+    def _require_vision_budgets(self) -> None:
+        generation_floor = self.generation_job_timeout_floor_seconds
+        transcription_floor = (
+            self.transcription_job_timeout_floor_seconds if self.transcription.enabled else 0
+        )
+        longest = max(
+            self.limits.generation_job_timeout_seconds,
+            generation_floor,
+            self.transcription.job_timeout_seconds if self.transcription.enabled else 0,
+            transcription_floor,
+        )
+        stale_floor = longest + self.database.job_store_timeout_seconds + 1
+        settings_to_raise = [
+            f"{name} to at least {floor}s (it is {current}s)"
+            for name, floor, current in (
+                (
+                    "DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS",
+                    generation_floor,
+                    self.limits.generation_job_timeout_seconds,
+                ),
+                (
+                    "DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS",
+                    transcription_floor,
+                    self.transcription.job_timeout_seconds,
+                ),
+                (
+                    "DECKLY_SWEEP_RUNNING_STALE_AFTER_SECONDS",
+                    stale_floor,
+                    self.sweep.running_stale_after_seconds,
+                ),
+            )
+            if current < floor
+        ]
+        if settings_to_raise:
+            message = (
+                "DECKLY_PROVIDER_VISION_API_KEY is set, so every job that sets includeImages can spend "
+                "DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS "
+                f"({self.providers.vision_phase_deadline_seconds}s) locating image-occlusion labels on top "
+                "of its other deadlines; set " + "; ".join(settings_to_raise)
+            )
+            raise ValueError(message)
+        job_peak = max(self.limits.document_worker_job_peak_bytes, self.occlusion_job_peak_bytes)
+        worst_case_bytes = WORKER_MAX_JOBS * job_peak
+        if worst_case_bytes > self.limits.document_worker_memory_budget_bytes:
+            message = (
+                f"the worker job concurrency ({WORKER_MAX_JOBS}) times the larger of a document-sourced "
+                f"job's peak ({self.limits.document_worker_job_peak_bytes} bytes) and the image-occlusion "
+                "peak "
+                f"({self.limits.occlusion_drafts_per_job} drafts times "
+                f"{self.providers.vision_image_max_bytes} bytes times {VISION_IMAGE_PEAK_COPIES} copies, "
+                f"{self.occlusion_job_peak_bytes} bytes) is {worst_case_bytes} bytes, which exceeds the "
+                f"worker memory budget ({self.limits.document_worker_memory_budget_bytes} bytes); lower "
+                "DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB or DECKLY_PROVIDER_VISION_IMAGE_MAX_BYTES, or raise "
+                "DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES"
+            )
+            raise ValueError(message)
 
     def _require_transcription_budgets(self) -> None:
         recording_deadlines = self.recording_deadlines_seconds

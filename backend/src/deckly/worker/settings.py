@@ -34,7 +34,7 @@ from deckly.config import (
     SweepSettings,
 )
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
-from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
+from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS, OcclusionDraftHandler
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.database import create_engine, create_session_factory, verify_connection
 from deckly.infrastructure.documents.parser import DocumentTextParser
@@ -43,6 +43,7 @@ from deckly.infrastructure.documents.store import (
     PostgresDocumentHousekeeping,
     PostgresDocumentStore,
 )
+from deckly.infrastructure.gate import MeteredGate
 from deckly.infrastructure.job_store import BoundedJobStore, PostgresJobHousekeeping, PostgresJobStore
 from deckly.infrastructure.llm.anthropic_client import AnthropicLlmClient
 from deckly.infrastructure.llm.bounded import BoundedLlmClient
@@ -53,9 +54,10 @@ from deckly.infrastructure.llm.resilient import ResilientLlmClient
 from deckly.infrastructure.media.client import MediaEndpoint
 from deckly.infrastructure.media.commons_client import CommonsImageSearchClient
 from deckly.infrastructure.media.fetcher import CommonsMediaFetcher, MediaLimits
+from deckly.infrastructure.media.thumbnail import CommonsThumbnailClient, ThumbnailEndpoint
 from deckly.infrastructure.moderation.image_judge import LlmCandidateJudge
 from deckly.infrastructure.moderation.moderator import LlmContentModerator, LlmMaterialModerator
-from deckly.infrastructure.observability.metrics import MODERATION_GATE, Metrics
+from deckly.infrastructure.observability.metrics import MODERATION_GATE, VISION_GATE, Metrics
 from deckly.infrastructure.observability.runtime import Observability
 from deckly.infrastructure.observability.tracing import continued_trace, trace_carrier_from
 from deckly.infrastructure.queue import GENERATION_TASK, create_bounded_pool, create_redis_settings
@@ -80,6 +82,9 @@ from deckly.infrastructure.transcription.decoding import FfmpegAudioDecoder
 from deckly.infrastructure.transcription.model import pinned_checksums, require_ffmpeg, require_model
 from deckly.infrastructure.transcription.self_hosted import EngineInvocation, SelfHostedTranscriptionClient
 from deckly.infrastructure.transcription.transcriber import RecordingTranscriber
+from deckly.infrastructure.vision.client import BoundedVisionClient, ResilientVisionClient
+from deckly.infrastructure.vision.gemini_client import GeminiVisionClient
+from deckly.infrastructure.vision.locator import OcclusionLocator, OcclusionStage
 
 SETTINGS_KEY = "settings"
 OBSERVABILITY_KEY = "observability"
@@ -236,8 +241,94 @@ def build_source_retriever(providers: ProviderSettings, probe: ProviderProbe) ->
     )
 
 
+def build_vision_client(providers: ProviderSettings, observability: Observability) -> BoundedVisionClient:
+    if providers.vision_api_key is None or providers.vision_model_name is None:
+        message = (
+            "the vision client needs DECKLY_PROVIDER_VISION_API_KEY and DECKLY_PROVIDER_VISION_MODEL_NAME"
+        )
+        raise ValueError(message)
+    endpoint = LlmEndpoint(
+        base_url=str(providers.vision_base_url),
+        api_key=providers.vision_api_key.get_secret_value(),
+        model=providers.vision_model_name,
+        max_output_tokens=providers.vision_max_output_tokens,
+        timeout_seconds=providers.vision_timeout_seconds,
+    )
+    policy = RetryPolicy(
+        max_attempts=providers.vision_max_attempts,
+        attempt_timeout_seconds=providers.vision_timeout_seconds,
+        deadline_seconds=providers.vision_deadline_seconds,
+        base_delay_seconds=providers.vision_retry_base_delay_seconds,
+        max_delay_seconds=providers.vision_retry_max_delay_seconds,
+    )
+    caller = resilient_caller(
+        policy,
+        observability.probe(ProviderOperation.OCCLUSION_VISION),
+        failure_threshold=providers.vision_circuit_failure_threshold,
+        reset_seconds=providers.vision_circuit_reset_seconds,
+    )
+    observability.metrics.gate_limit.labels(gate=VISION_GATE).set(providers.vision_max_concurrency)
+    gate = MeteredGate(
+        gate=asyncio.Semaphore(providers.vision_max_concurrency),
+        name=VISION_GATE,
+        metrics=observability.metrics,
+        clock=time.monotonic,
+    )
+    return BoundedVisionClient(
+        inner=ResilientVisionClient(inner=GeminiVisionClient(endpoint), caller=caller), gate=gate
+    )
+
+
+def build_occlusion_stage(
+    providers: ProviderSettings, drafts_per_job: int, observability: Observability
+) -> OcclusionStage | None:
+    if not providers.vision_enabled:
+        return None
+    download_policy = RetryPolicy(
+        max_attempts=providers.media_max_attempts,
+        attempt_timeout_seconds=providers.vision_image_timeout_seconds,
+        deadline_seconds=providers.vision_image_timeout_seconds * providers.media_max_attempts
+        + providers.media_retry_max_delay_seconds,
+        base_delay_seconds=providers.media_retry_base_delay_seconds,
+        max_delay_seconds=providers.media_retry_max_delay_seconds,
+    )
+    download_caller = resilient_caller(
+        download_policy,
+        observability.probe(ProviderOperation.IMAGE_DOWNLOAD),
+        failure_threshold=providers.media_circuit_failure_threshold,
+        reset_seconds=providers.media_circuit_reset_seconds,
+    )
+    thumbnails = CommonsThumbnailClient(
+        ThumbnailEndpoint(
+            user_agent=providers.media_user_agent,
+            timeout_seconds=providers.vision_image_timeout_seconds,
+            max_bytes=providers.vision_image_max_bytes,
+        )
+    )
+    locator = OcclusionLocator(
+        thumbnails=thumbnails,
+        download_caller=download_caller,
+        vision=build_vision_client(providers, observability),
+    )
+    return OcclusionStage(
+        locator=locator,
+        max_drafts=drafts_per_job,
+        deadline_seconds=providers.vision_phase_deadline_seconds,
+        metrics=observability.metrics,
+    )
+
+
+def occlusion_handler(providers: ProviderSettings, drafts_per_job: int) -> OcclusionDraftHandler | None:
+    if not providers.vision_enabled:
+        return None
+    return OcclusionDraftHandler(max_drafts=drafts_per_job)
+
+
 def build_media_fetcher(
-    providers: ProviderSettings, probe: ProviderProbe, judge_llm: LlmClient
+    providers: ProviderSettings,
+    probe: ProviderProbe,
+    judge_llm: LlmClient,
+    occlusion: OcclusionStage | None = None,
 ) -> CommonsMediaFetcher:
     endpoint = MediaEndpoint(
         base_url=str(providers.media_base_url),
@@ -271,6 +362,7 @@ def build_media_fetcher(
         judge=LlmCandidateJudge(llm=judge_llm),
         new_id=uuid4,
         limits=limits,
+        occlusion=occlusion,
     )
 
 
@@ -565,6 +657,7 @@ async def wire_generation(ctx: WorkerContext, parser: DocumentParser, cache_redi
         settings.providers,
         observability.probe(ProviderOperation.IMAGE_SEARCH),
         bounded(media_judge_llm),
+        build_occlusion_stage(settings.providers, settings.limits.occlusion_drafts_per_job, observability),
     )
     ctx[MEDIA_FETCHER_KEY] = media
     session_factory = create_session_factory(engine)
@@ -597,7 +690,12 @@ async def wire_generation(ctx: WorkerContext, parser: DocumentParser, cache_redi
         retriever=retriever,
         parser=CleaningSourceParser(max_characters=settings.providers.search_max_source_characters),
         documents=documents,
-        generator=LlmCardGenerator(llm=llm, new_id=uuid4, handlers=NOTE_TYPE_HANDLERS),
+        generator=LlmCardGenerator(
+            llm=llm,
+            new_id=uuid4,
+            handlers=NOTE_TYPE_HANDLERS,
+            occlusion=occlusion_handler(settings.providers, settings.limits.occlusion_drafts_per_job),
+        ),
         moderator=LlmContentModerator(llm=bounded(moderation_llm)),
         media=media,
         clock=utc_now,

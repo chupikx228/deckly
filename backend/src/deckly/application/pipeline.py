@@ -24,12 +24,14 @@ from deckly.application.ports import (
     DocumentParser,
     DocumentStorage,
     DocumentStore,
+    GeneratedCards,
     GenerationTelemetry,
     ImageQuery,
     JobOutcome,
     JobRun,
     JobStore,
     JobTransition,
+    LocatedOcclusion,
     MaterialModerator,
     MediaFetcher,
     MissingImage,
@@ -44,10 +46,11 @@ from deckly.application.ports import (
 from deckly.application.progress import ProgressReport
 from deckly.domain.deck import GenerationResult
 from deckly.domain.document import Document
-from deckly.domain.exceptions import DocumentNotFoundError, JobAlreadyTerminalError
+from deckly.domain.exceptions import DocumentNotFoundError, InvariantViolationError, JobAlreadyTerminalError
 from deckly.domain.generation import Fingerprint, GenerationRequest, SourceKind
 from deckly.domain.job import STAGE_ORDER, Failed, FailureCode, GenerationJob, JobStage, JobStatus
 from deckly.domain.media import Media
+from deckly.domain.notes.image_occlusion import ImageOcclusionFields, OcclusionDraft
 from deckly.domain.notes.note import Note
 
 logger = logging.getLogger(__name__)
@@ -92,11 +95,14 @@ def progress_within(stage: JobStage, fraction: float) -> float:
     return start + (end - start) * min(max(fraction, 0.0), 1.0)
 
 
-def require_notes(result: GenerationResult) -> GenerationResult:
-    if not result.notes:
+DRAFT_FAILURE_RETRY_AFTER_SECONDS = 5
+
+
+def require_content(cards: GeneratedCards) -> GeneratedCards:
+    if cards.is_empty:
         message = "every generated note was dropped during validation"
         raise NoValidContentError(message)
-    return result
+    return cards
 
 
 def queries_for(result: GenerationResult, queries: Iterable[ImageQuery]) -> tuple[ImageQuery, ...]:
@@ -118,14 +124,46 @@ def attach_media(result: GenerationResult, attachments: Iterable[NoteMedia]) -> 
     return replace(result, notes=notes)
 
 
-def failed_image_notes(result: GenerationResult, missing: Iterable[MissingImage]) -> int:
-    client_ids = {note.client_id for note in result.notes}
+def failed_among(client_ids: frozenset[UUID], missing: Iterable[MissingImage]) -> int:
     failed = {
         item.client_id
         for item in missing
         if item.reason is MissingImageReason.FAILED and item.client_id in client_ids
     }
     return len(failed)
+
+
+def failed_image_notes(result: GenerationResult, missing: Iterable[MissingImage]) -> int:
+    return failed_among(frozenset(note.client_id for note in result.notes), missing)
+
+
+def failed_drafts(drafts: Iterable[OcclusionDraft], missing: Iterable[MissingImage]) -> int:
+    return failed_among(frozenset(draft.client_id for draft in drafts), missing)
+
+
+def occlusion_note(draft: OcclusionDraft, located: LocatedOcclusion) -> Note | None:
+    try:
+        return Note(
+            client_id=draft.client_id,
+            fields=ImageOcclusionFields(
+                image_id=str(located.media.media_id), regions=located.regions, extra=draft.extra
+            ),
+            sources=draft.sources,
+            media=(located.media,),
+            tags=draft.tags,
+        )
+    except InvariantViolationError:
+        return None
+
+
+def occlusion_notes(
+    drafts: Iterable[OcclusionDraft], located: Iterable[LocatedOcclusion]
+) -> tuple[Note, ...]:
+    by_draft = {occlusion.client_id: occlusion for occlusion in located}
+    built = (
+        occlusion_note(draft, by_draft[draft.client_id]) for draft in drafts if draft.client_id in by_draft
+    )
+    return tuple(note for note in built if note is not None)
 
 
 def failure_level(error: Exception) -> int:
@@ -154,6 +192,16 @@ def log_context(
 class Illustrated:
     result: GenerationResult
     complete: bool
+    failed_drafts: int = 0
+
+
+def require_illustrated_notes(illustrated: Illustrated) -> GenerationResult:
+    if illustrated.result.notes:
+        return illustrated.result
+    if illustrated.failed_drafts:
+        raise UpstreamUnavailableError(DRAFT_FAILURE_RETRY_AFTER_SECONDS)
+    message = "no image-occlusion draft found a usable labelled diagram"
+    raise NoValidContentError(message)
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,13 +328,18 @@ class RunGeneration:
         sourced = await self._source(source)
         async with self._stage(JobStage.GENERATING_CARDS, source):
             cards = await self.generator.generate(job_id, source.request, sourced.material)
-            screened = await self.moderator.screen(job_id, sourced.subject, require_notes(cards.result))
-            result = require_notes(screened)
+            screened = require_content(
+                await self.moderator.screen_cards(job_id, sourced.subject, require_content(cards))
+            )
+            result = screened.result
         cacheable = True
         if source.request.include_images:
             async with self._stage(JobStage.FETCHING_MEDIA, source):
-                illustrated = await self._illustrate(job_id, result, queries_for(result, cards.image_queries))
-            result, cacheable = illustrated.result, illustrated.complete
+                illustrated = await self._illustrate(
+                    job_id, result, queries_for(result, cards.image_queries), screened.occlusion_drafts
+                )
+                result = require_illustrated_notes(illustrated)
+            cacheable = illustrated.complete
         async with self._stage(JobStage.FINALIZING, source):
             await self._succeed(source, result, started, cache_hit=False)
             run.finish(JobOutcome.SUCCEEDED)
@@ -365,20 +418,26 @@ class RunGeneration:
             )
 
     async def _illustrate(
-        self, job_id: UUID, result: GenerationResult, queries: tuple[ImageQuery, ...]
+        self,
+        job_id: UUID,
+        result: GenerationResult,
+        queries: tuple[ImageQuery, ...],
+        drafts: tuple[OcclusionDraft, ...],
     ) -> Illustrated:
         try:
-            fetched = await self.media.fetch(job_id, result, queries)
+            fetched = await self.media.fetch(job_id, result, queries, drafts)
             illustrated = attach_media(result, fetched.attachments)
         except Exception as error:
             logger.log(
                 failure_level(error),
                 "media_skipped",
                 exc_info=error,
-                extra={"job_id": str(job_id), "image_queries": len(queries)},
+                extra={"job_id": str(job_id), "image_queries": len(queries), "occlusion_drafts": len(drafts)},
             )
-            return Illustrated(result=result, complete=False)
+            return Illustrated(result=result, complete=False, failed_drafts=len(drafts))
         failed_notes = failed_image_notes(result, fetched.missing)
+        failed_occlusions = failed_drafts(drafts, fetched.missing)
+        occluded = occlusion_notes(drafts, fetched.occlusions)
         illustrated_notes = sum(
             1 for before, after in zip(result.notes, illustrated.notes, strict=True) if after is not before
         )
@@ -389,9 +448,16 @@ class RunGeneration:
                 "image_queries": len(queries),
                 "illustrated_notes": illustrated_notes,
                 "failed_image_notes": failed_notes,
+                "occlusion_drafts": len(drafts),
+                "occlusion_notes": len(occluded),
+                "failed_occlusion_drafts": failed_occlusions,
             },
         )
-        return Illustrated(result=illustrated, complete=failed_notes == 0)
+        return Illustrated(
+            result=replace(illustrated, notes=(*illustrated.notes, *occluded)),
+            complete=failed_notes == 0 and failed_occlusions == 0,
+            failed_drafts=failed_occlusions,
+        )
 
     @asynccontextmanager
     async def _stage(self, stage: JobStage, source: JobSource) -> AsyncIterator[None]:

@@ -22,6 +22,8 @@ from deckly.application.housekeeping import (
 from deckly.application.ports import QueueLane
 from deckly.config import (
     DEFAULT_MODERATION_MAX_CONCURRENCY,
+    DEFAULT_VISION_MAX_CONCURRENCY,
+    DEFAULT_VISION_PHASE_DEADLINE_SECONDS,
     DOCUMENT_GATED_STAGES_PER_JOB,
     MAX_MODERATION_CONCURRENCY,
     WORKER_MAX_JOBS,
@@ -31,6 +33,7 @@ from deckly.config import (
 )
 from deckly.domain.generation import MAX_CARD_COUNT
 from deckly.domain.job import GenerationJob, JobStatus
+from deckly.infrastructure.card_generator.note_types import OcclusionDraftHandler
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.llm.anthropic_client import AnthropicLlmClient
 from deckly.infrastructure.llm.deepseek_client import DeepSeekLlmClient
@@ -38,12 +41,16 @@ from deckly.infrastructure.llm.gemini_client import GeminiLlmClient
 from deckly.infrastructure.llm.resilient import ResilientLlmClient
 from deckly.infrastructure.media.commons_client import CommonsImageSearchClient
 from deckly.infrastructure.media.fetcher import CommonsMediaFetcher, MediaLimits
+from deckly.infrastructure.media.thumbnail import CommonsThumbnailClient
 from deckly.infrastructure.moderation.image_judge import LlmCandidateJudge
 from deckly.infrastructure.moderation.moderator import NOTES_PER_CONTENT_CHECK
+from deckly.infrastructure.observability.metrics import VISION_GATE
 from deckly.infrastructure.resilience import ResilientCaller
 from deckly.infrastructure.search.retriever import WebSourceRetriever
 from deckly.infrastructure.search.tavily_client import TavilySearchClient
 from deckly.infrastructure.storage.s3_client import S3StorageClient
+from deckly.infrastructure.vision.client import BoundedVisionClient, ResilientVisionClient
+from deckly.infrastructure.vision.gemini_client import GeminiVisionClient
 from deckly.worker import settings as worker_settings
 from deckly.worker.settings import (
     CACHE_REDIS_KEY,
@@ -64,9 +71,12 @@ from deckly.worker.settings import (
     build_media_fetcher,
     build_media_judge_llm_client,
     build_moderation_llm_client,
+    build_occlusion_stage,
     build_source_retriever,
+    build_vision_client,
     housekeeping_cron_jobs,
     moderation_llm_client,
+    occlusion_handler,
     run_housekeeping,
     shutdown,
 )
@@ -82,6 +92,7 @@ from tests.fakes import (
     InMemoryJobHousekeeping,
     InMemoryJobStore,
     ManualTime,
+    fresh_observability,
     fresh_probe,
     generation_request,
     job_id,
@@ -486,3 +497,49 @@ async def test_housekeeping_still_sweeps_jobs_when_document_retention_fails(
     assert [(record.message, record.__dict__["step"]) for record in caplog.records] == [
         ("housekeeping_step_failed", ENFORCE_DOCUMENT_RETENTION_KEY)
     ]
+
+
+def with_vision(providers: ProviderSettings) -> ProviderSettings:
+    return providers.model_copy(
+        update={"vision_api_key": SecretStr("vision-key"), "vision_model_name": "gemini-vision"}
+    )
+
+
+async def test_no_occlusion_stage_is_built_without_a_vision_key() -> None:
+    assert build_occlusion_stage(provider_settings("anthropic"), 3, fresh_observability()) is None
+
+
+async def test_occlusion_stage_is_gated_resilient_and_capped_when_a_vision_key_is_set() -> None:
+    observability = fresh_observability()
+
+    stage = build_occlusion_stage(with_vision(provider_settings("deepseek")), 3, observability)
+
+    assert stage is not None
+    assert stage.max_drafts == 3
+    assert stage.deadline_seconds == DEFAULT_VISION_PHASE_DEADLINE_SECONDS
+    vision = stage.locator.vision
+    assert isinstance(vision, BoundedVisionClient)
+    assert vision.gate.name == VISION_GATE
+    assert isinstance(vision.inner, ResilientVisionClient)
+    assert isinstance(vision.inner.inner, GeminiVisionClient)
+    assert isinstance(stage.locator.thumbnails, CommonsThumbnailClient)
+    assert observability.metrics.registry.get_sample_value(
+        "deckly_gate_limit", {"gate": VISION_GATE}
+    ) == float(DEFAULT_VISION_MAX_CONCURRENCY)
+    await stage.locator.aclose()
+
+
+def test_vision_client_cannot_be_built_without_its_key() -> None:
+    with pytest.raises(ValueError, match="DECKLY_PROVIDER_VISION_API_KEY"):
+        build_vision_client(provider_settings("anthropic"), fresh_observability())
+
+
+def test_generator_is_offered_occlusion_only_when_a_vision_key_is_set() -> None:
+    assert occlusion_handler(provider_settings("anthropic"), 3) is None
+    assert occlusion_handler(with_vision(provider_settings("anthropic")), 3) == OcclusionDraftHandler(
+        max_drafts=3
+    )
+
+
+def test_the_vision_gate_is_built_in_one_place() -> None:
+    assert calls_in_worker_settings("BoundedVisionClient") == 1

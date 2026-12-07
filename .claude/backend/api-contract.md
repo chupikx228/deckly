@@ -115,13 +115,13 @@ be served from the cache, like a topic.
 The mobile app does not send `documentId` yet; DEC-77 adds it and regenerates
 `@deckly/api-contract` from `openapi.yaml`.
 
-**`image_occlusion` is not generated yet.** A request whose `noteTypes` contains
-`image_occlusion` is rejected up front with `400 VALIDATION_FAILED`, whatever `includeImages`
-says, and no job is created. The design is decided and the implementation deferred; see
-"Resolved decisions", item 5. Once it is generated, it will also need `includeImages: true`,
-because the note is built on an image the server fetches. The schema already expresses that
-part with `if`/`then` on `GenerationRequest`, so a request without images is rejected by the
-schema and a request with images by the server.
+**`image_occlusion` needs `includeImages: true` and a vision provider.** The note is built on an
+image the server fetches, so a request without images is rejected by the schema (`if`/`then` on
+`GenerationRequest`). A server with no vision provider configured (no
+`DECKLY_PROVIDER_VISION_API_KEY`) also answers any request whose `noteTypes` contains
+`image_occlusion` with `400 VALIDATION_FAILED` and creates no job. That check runs before the
+`Idempotency-Key` is looked up, so replaying such a request after the provider was switched off is
+the same `400`, not a replay. See "Resolved decisions", item 5.
 
 The server also enforces these rules, which the schema cannot express. Each one fails with
 `400 VALIDATION_FAILED`:
@@ -147,9 +147,9 @@ The server also enforces these rules, which the schema cannot express. Each one 
   and `en_US`, `english` and `en-` do not.
 - **`topic` and `instructions` must not contain NUL (`\u0000`).**
 - **Every entry in `noteTypes` must be a type the server can generate.** The enum lists every
-  type the contract knows about. A type the generator does not support yet is rejected, even
-  though it is in the enum. Every type in the enum is currently supported except
-  `image_occlusion` (see above).
+  type the contract knows about. A type this server cannot generate is rejected, even though it is
+  in the enum. Every type in the enum is supported, except `image_occlusion` on a server without a
+  vision provider (see above).
 
 Headers:
 
@@ -175,7 +175,8 @@ without colliding.
 - A request the server no longer accepts cannot be replayed. Sending it again fails validation
   (`400 VALIDATION_FAILED`) before the key is looked up. Reusing its key for a valid request is
   `409 IDEMPOTENCY_KEY_CONFLICT`, because the two requests cannot be the same. A request that
-  named `image_occlusion` before it was withdrawn is the case this covers.
+  named `image_occlusion` on a server whose vision provider has since been switched off is the
+  case this covers.
 - A key is honoured for 24 hours after the original request
   (`DECKLY_CACHE_IDEMPOTENCY_KEY_TTL_SECONDS`). After that the same key starts a new job, as if
   it had never been used. The original job is not affected and can still be polled until it is
@@ -672,15 +673,15 @@ do not. This budget is not reported in `quota`.
 schema chosen by `noteType`, and rejects a note whose shape does not match rather than
 rendering an empty card.
 
-| Note type                 | Fields                                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `basic`                   | `front`, `back`                                                                                      |
-| `basic_reversed`          | `front`, `back`                                                                                      |
-| `basic_optional_reversed` | `front`, `back`, `addReverse` (boolean: `true` also produces the back-to-front card)                 |
-| `basic_type_in`           | `front`, `back`                                                                                      |
-| `cloze`                   | `text` containing `{{c1::…}}` markers, optional `extra`                                              |
-| `multiple_choice`         | `question`, `answer`, `distractors` (2–4 strings)                                                    |
-| `image_occlusion`         | `imageId`, `regions` (array of `{ ordinal, x, y, width, height }`, normalised 0–1), optional `extra` |
+| Note type                 | Fields                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `basic`                   | `front`, `back`                                                                                              |
+| `basic_reversed`          | `front`, `back`                                                                                              |
+| `basic_optional_reversed` | `front`, `back`, `addReverse` (boolean: `true` also produces the back-to-front card)                         |
+| `basic_type_in`           | `front`, `back`                                                                                              |
+| `cloze`                   | `text` containing `{{c1::…}}` markers, optional `extra`                                                      |
+| `multiple_choice`         | `question`, `answer`, `distractors` (2–4 strings)                                                            |
+| `image_occlusion`         | `imageId`, `regions` (array of `{ ordinal, x, y, width, height, label? }`, normalised 0–1), optional `extra` |
 
 Rules the backend must uphold:
 
@@ -697,9 +698,13 @@ Rules the backend must uphold:
 - Every image-occlusion region lies entirely inside the image: `x`, `y`, `width` and `height`
   are each within 0–1, `x + width ≤ 1`, `y + height ≤ 1`, and neither `width` nor `height` is
   zero.
-- No result carries an `image_occlusion` note while its generation is deferred (see "Resolved
-  decisions", item 5). The rules above stay fixed for when it ships, which also adds an optional
-  `label` to each region.
+- An image-occlusion region may carry `label`, the term its mask hides: a non-blank string of at
+  most 100 characters, left out rather than sent as `null` when absent. Generated regions always
+  carry it. The label is one of the terms the text model wrote for the note, which the
+  generated-content filter screened with the rest of the note; the vision step only chooses which
+  of those terms a box belongs to, so no text from the picture or the vision model ever reaches
+  it. A term printed several times (on the drawing and in a key) gets one region per occurrence,
+  all with the same label.
 - `clientId` is unique within a result and is what the client uses to track edits and
   regenerations in the preview screen.
 
@@ -929,50 +934,63 @@ instructions)` requests may share a cached result like topic requests. Only the 
    shows all cards together, and every card is editable before the deck is saved. The current
    contract (`GenerationJob.result` populated on `succeeded`) already covers this; no change
    needed.
-5. **Image occlusion — decided, not generated in v1.** The full implementation is DEC-59, and
-   it waits for DEC-58, the app's renderer and region editor for these notes. Until then every
-   request that names `image_occlusion` is rejected with `400 VALIDATION_FAILED` (see
-   `POST /v1/generations`), and `POST /v1/notes/regenerate` keeps rejecting it as well. It is
-   deferred because nothing could use it yet. The app cannot show or edit an image-occlusion
-   note, and generated content must be editable before it is saved. Generating it now could not
-   be tested end to end, and it would cost a second provider key and a longer job timeout with
-   no benefit to users.
+5. **Image occlusion — generated when a vision provider is configured (DEC-59).** The app renders
+   and edits these notes (DEC-58), so generated regions can be checked and adjusted before the deck
+   is saved. A server without `DECKLY_PROVIDER_VISION_API_KEY` keeps rejecting `image_occlusion`
+   with `400 VALIDATION_FAILED` (see `POST /v1/generations`), and `POST /v1/notes/regenerate`
+   rejects it on every server.
 
-   The design DEC-59 implements:
+   The design:
 
    - **What is hidden.** Each region covers a **text label printed on a labelled diagram**. A
-     region carries no answer text, so the answer is whatever the mask hides. Masking a
-     structure instead of its label would reveal the structure, not its name.
+     region's `label` is the term its mask hides. Masking a structure instead of its label would
+     reveal the structure, not its name.
    - **Stage order is unchanged.** In `generating_cards` the text model (whichever
-     `DECKLY_PROVIDER_MODEL_PROVIDER` selects) writes an _occlusion draft_, not a note. A draft
-     holds a search phrase for a labelled diagram, the label terms worth hiding, its cited
-     sources and an optional `extra`. The generated-content filter screens the draft's text like
-     any note. In `fetching_media` the draft's phrase is searched on Commons under the existing
-     licence, attribution and image-judge rules. The chosen thumbnail is downloaded and sent to
-     the vision provider together with the label terms. The returned boxes are padded, clamped
-     to 0–1, merged where they overlap and dropped when too small. The note is then built
-     through the same domain validation as every other note: `imageId` is one of its own
-     images, regions lie inside the image and ordinals are unique. A draft that does not end as
-     a valid note is dropped. The other note types are unaffected.
+     `DECKLY_PROVIDER_MODEL_PROVIDER` selects) writes an _occlusion draft_, not a note: a search
+     phrase for a labelled diagram, 2–10 label terms worth hiding, its cited sources and an
+     optional `extra`. Drafts count toward `cardCount` together with notes, and at most
+     `DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB` are kept. The generated-content filter screens the
+     draft's text in the same check as the notes. In `fetching_media` the draft's phrase is
+     searched on Commons in the same round as the other image queries, under the existing licence,
+     attribution and image-judge rules. The chosen thumbnail is downloaded (trusted Wikimedia host
+     only, no redirects, size-capped, PNG, JPEG or WebP checked from its first bytes) and sent
+     inline to the vision provider with the numbered terms; the vision provider never receives a
+     URL. The returned boxes are validated numerically, padded, clamped to 0–1, merged where boxes
+     of the same term overlap, and dropped when too small or too large to be a printed label. The
+     note is then built through the same domain validation as every other note. A draft that does
+     not end as a valid note is dropped. The other note types are unaffected.
    - **Vision provider: Gemini, fixed.** It does not depend on `DECKLY_PROVIDER_MODEL_PROVIDER`,
      just as Tavily (search) and Wikimedia Commons (media) do not. Gemini returns boxes natively
      as `[ymin, xmin, ymax, xmax]` normalised to 0–1000, which convert directly to the 0–1
      regions. Claude's coordinates are approximate pixel positions on its own resized copy of
      the image, and DeepSeek has no vision at all. The text-only `LlmPrompt` stays text-only, and
-     vision gets its own narrow port, so no text provider needs an "unsupported" branch. A
-     server with no vision provider configured keeps rejecting `image_occlusion` with `400`.
+     vision gets its own narrow port, so no text provider needs an "unsupported" branch.
+   - **The picture is untrusted input.** Text printed in a picture can carry instructions. The
+     vision reply is constrained to a JSON schema with a fixed verdict enum and, per box, a term
+     _number_ (1 to the number of terms) and four integers. No free text from the reply reaches a
+     note: a box's label is the draft's own screened term. Numbering the terms instead of listing
+     them as enum strings also keeps the schema small enough for Gemini to serve in any language;
+     Cyrillic terms as enum strings were refused as "too many states".
    - **The vision call also decides whether the picture is usable.** It returns no regions, and
      the draft is dropped, for an image whose labels are not legible, are numbers keyed to a
-     legend, or are not in the card language. This is the check on the pixels themselves that
-     the text-only image judge cannot make. Most Commons diagrams are labelled in English, so
-     decks in other languages will get few image-occlusion notes.
+     legend, are not in the card language, or that breaks the image content policy (graphic or
+     sexual content always; anatomical or clinical diagrams are allowed when the subject calls for
+     them). This is the check on the pixels themselves that the text-only image judge cannot make.
+     Most Commons diagrams are labelled in English, so decks in other languages will get few
+     image-occlusion notes.
    - **Contract change.** Each region gains an optional `label`: the term its mask hides.
-   - **Failure.** A request for only `image_occlusion` whose drafts all fail ends
-     `NO_VALID_CONTENT`, or `PROVIDER_UNAVAILABLE` when an outage of the vision provider caused
-     it.
+   - **Failure.** Each draft ends either _rejected_ (no hit, picture unusable, no valid box,
+     image refused) or _failed_ (search, image judge, download or vision outage, timeout, open
+     circuit, unreadable reply, phase deadline). A result with any failed draft is returned but
+     not cached, like a note that lost its image to a failure. A request for only
+     `image_occlusion` whose drafts all end without a note fails `PROVIDER_UNAVAILABLE` if any
+     draft failed, and `NO_VALID_CONTENT` when every draft was rejected.
    - **Configuration.** The vision call gets its own `DECKLY_PROVIDER_VISION_*` timeout,
-     deadline and circuit breaker. Its deadline joins the sum that must fit within
-     `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS`, which rises to make room.
+     deadline, retry policy, circuit breaker and per-process concurrency gate. One phase deadline
+     bounds every draft's download, gate wait and vision call; it joins the deadline sum that must
+     fit within the job timeouts, so a server with a vision key needs raised
+     `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` and `DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS`,
+     and startup names the minimums. A server without a key is unchanged.
    - **Regeneration** of an image-occlusion note stays rejected.
 
    Alternatives rejected:

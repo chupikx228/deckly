@@ -10,13 +10,18 @@ from deckly.domain.deck import GenerationResult
 from deckly.domain.exceptions import InvariantViolationError, MissingSourceError
 from deckly.domain.generation import GenerationRequest
 from deckly.domain.notes.fields import NoteFields
+from deckly.domain.notes.image_occlusion import OcclusionDraft
 from deckly.domain.notes.note import Note
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.source import Source
 from deckly.domain.text import is_blank, strip_unstorable
 from deckly.infrastructure.card_generator.deck import repair_deck
 from deckly.infrastructure.card_generator.extraction import EMPTY_DOCUMENT, ModelDocument, extract_document
-from deckly.infrastructure.card_generator.note_types import NoteTypeHandler
+from deckly.infrastructure.card_generator.note_types import (
+    NoteTypeHandler,
+    OcclusionDraftHandler,
+    PromptedNoteType,
+)
 from deckly.infrastructure.card_generator.prompt import build_prompt
 from deckly.infrastructure.card_generator.untrusted import (
     JsonObject,
@@ -51,6 +56,7 @@ class DropReason(StrEnum):
     MISSING_SOURCE = "missing_source"
     DUPLICATE = "duplicate"
     OVER_CARD_COUNT = "over_card_count"
+    OVER_OCCLUSION_CAP = "over_occlusion_cap"
 
 
 class DroppedNoteError(Exception):
@@ -63,6 +69,21 @@ class DroppedNoteError(Exception):
 class DraftNote:
     note: Note
     image_query: str | None
+
+
+type Drafted = DraftNote | OcclusionDraft
+
+
+def content_key(drafted: Drafted) -> tuple[NoteType, Hashable]:
+    if isinstance(drafted, OcclusionDraft):
+        return NoteType.IMAGE_OCCLUSION, drafted.duplicate_key
+    return drafted.note.note_type, drafted.note.fields.duplicate_key
+
+
+@dataclass(frozen=True, slots=True)
+class ValidDrafts:
+    notes: tuple[DraftNote, ...]
+    occlusions: tuple[OcclusionDraft, ...]
 
 
 def image_query_of(value: object) -> str | None:
@@ -117,6 +138,48 @@ def outcome_level(reply: LlmReply, document: ModelDocument) -> int:
 class NoteDrafter:
     new_id: Callable[[], UUID]
     handlers: Mapping[NoteType, NoteTypeHandler]
+    occlusion: OcclusionDraftHandler | None = None
+
+    def draft_any(
+        self, raw: object, request: GenerationRequest, material: tuple[SourceMaterial, ...]
+    ) -> Drafted:
+        note = as_object(raw)
+        if (
+            note is None
+            or self.occlusion is None
+            or note_type_of(note.get("noteType")) is not NoteType.IMAGE_OCCLUSION
+            or NoteType.IMAGE_OCCLUSION not in request.note_types
+        ):
+            return self.draft(raw, request.note_types, material)
+        return self._occlusion_draft(note, self.occlusion, request, material)
+
+    def _occlusion_draft(
+        self,
+        note: JsonObject,
+        handler: OcclusionDraftHandler,
+        request: GenerationRequest,
+        material: tuple[SourceMaterial, ...],
+    ) -> OcclusionDraft:
+        fields = as_object(note.get("fields"))
+        if fields is None:
+            raise DroppedNoteError(DropReason.MISMATCHED_FIELDS)
+        try:
+            content = handler.parse_draft(fields)
+            return OcclusionDraft(
+                client_id=self.new_id(),
+                diagram=WORD_SEPARATOR.join(content.diagram.split()),
+                terms=content.terms,
+                language=request.language,
+                sources=cited_sources(note.get("sources"), material),
+                extra=content.extra,
+                tags=read_labels(note.get("tags")),
+            )
+        except UnusableOutputError as error:
+            raise DroppedNoteError(DropReason.MISMATCHED_FIELDS) from error
+        except MissingSourceError as error:
+            raise DroppedNoteError(DropReason.MISSING_SOURCE) from error
+        except InvariantViolationError as error:
+            raise DroppedNoteError(DropReason.INVALID_CONTENT) from error
 
     def draft(
         self, raw: object, note_types: Collection[NoteType], material: tuple[SourceMaterial, ...]
@@ -167,11 +230,12 @@ class LlmCardGenerator:
     llm: LlmClient
     new_id: Callable[[], UUID]
     handlers: Mapping[NoteType, NoteTypeHandler]
+    occlusion: OcclusionDraftHandler | None = None
 
     async def generate(
         self, _job_id: UUID, request: GenerationRequest, material: tuple[SourceMaterial, ...]
     ) -> GeneratedCards:
-        handlers = tuple(self.handlers[kind] for kind in request.note_types if kind in self.handlers)
+        handlers = self._prompted(request)
         if not handlers or not material:
             logger.warning(
                 "card_generation_skipped",
@@ -186,7 +250,8 @@ class LlmCardGenerator:
         reply = await self.llm.complete(build_prompt(request, material, handlers))
         document = EMPTY_DOCUMENT if reply.stop is LlmStop.REFUSED else extract_document(reply.text)
         drops: Counter[DropReason] = Counter()
-        drafts = self._valid_notes(document, request, material, drops)
+        valid = self._valid_notes(document, request, material, drops)
+        drafts = valid.notes
         queries = image_queries(drafts) if request.include_images else ()
         logger.log(
             outcome_level(reply, document),
@@ -196,6 +261,7 @@ class LlmCardGenerator:
                 "document_complete": document.complete,
                 "returned_notes": len(document.notes),
                 "kept_notes": len(drafts),
+                "kept_occlusion_drafts": len(valid.occlusions),
                 "dropped_notes": dict(drops),
                 "image_queries": len(queries),
             },
@@ -204,7 +270,16 @@ class LlmCardGenerator:
             deck=repair_deck(document.deck, subject_of(request, material)),
             notes=tuple(draft.note for draft in drafts),
         )
-        return GeneratedCards(result=result, image_queries=queries)
+        return GeneratedCards(result=result, image_queries=queries, occlusion_drafts=valid.occlusions)
+
+    def _prompted(self, request: GenerationRequest) -> tuple[PromptedNoteType, ...]:
+        prompted: list[PromptedNoteType] = []
+        for kind in request.note_types:
+            if kind is NoteType.IMAGE_OCCLUSION and self.occlusion is not None:
+                prompted.append(self.occlusion)
+            elif kind in self.handlers:
+                prompted.append(self.handlers[kind])
+        return tuple(prompted)
 
     def _valid_notes(
         self,
@@ -212,23 +287,34 @@ class LlmCardGenerator:
         request: GenerationRequest,
         material: tuple[SourceMaterial, ...],
         drops: Counter[DropReason],
-    ) -> tuple[DraftNote, ...]:
-        drafter = NoteDrafter(new_id=self.new_id, handlers=self.handlers)
-        valid: list[DraftNote] = []
+    ) -> ValidDrafts:
+        drafter = NoteDrafter(new_id=self.new_id, handlers=self.handlers, occlusion=self.occlusion)
+        occlusion_cap = 0 if self.occlusion is None else self.occlusion.max_drafts
+        valid: list[Drafted] = []
         seen: set[tuple[NoteType, Hashable]] = set()
+        occlusions = 0
         for raw in document.notes:
             try:
-                draft = drafter.draft(raw, request.note_types, material)
+                drafted = drafter.draft_any(raw, request, material)
             except DroppedNoteError as error:
                 drops[error.reason] += 1
                 continue
-            content = (draft.note.note_type, draft.note.fields.duplicate_key)
+            content = content_key(drafted)
             if content in seen:
                 drops[DropReason.DUPLICATE] += 1
                 continue
+            if isinstance(drafted, OcclusionDraft):
+                if occlusions == occlusion_cap:
+                    drops[DropReason.OVER_OCCLUSION_CAP] += 1
+                    continue
+                occlusions += 1
             seen.add(content)
-            valid.append(draft)
+            valid.append(drafted)
         excess = len(valid) - request.card_count
         if excess > 0:
             drops[DropReason.OVER_CARD_COUNT] += excess
-        return tuple(valid[: request.card_count])
+        kept = valid[: request.card_count]
+        return ValidDrafts(
+            notes=tuple(item for item in kept if isinstance(item, DraftNote)),
+            occlusions=tuple(item for item in kept if isinstance(item, OcclusionDraft)),
+        )

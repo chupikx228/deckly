@@ -369,7 +369,7 @@ async def test_find_does_not_cross_clients_or_keys(
     assert await store.find(replace(scope, idempotency_key=uuid4())) is None
 
 
-async def test_find_of_a_request_saved_before_its_note_type_was_withdrawn_is_unreadable(
+async def test_find_of_a_saved_request_that_no_longer_validates_is_unreadable(
     session_factory: async_sessionmaker[AsyncSession], cleanup: Cleanup
 ) -> None:
     store = PostgresJobStore(session_factory, document_retention=DOCUMENT_RETENTION)
@@ -380,7 +380,7 @@ async def test_find_of_a_request_saved_before_its_note_type_was_withdrawn_is_unr
         await session.execute(
             update(GenerationJobRow)
             .where(GenerationJobRow.job_id == job.job_id)
-            .values(note_types=[NoteType.IMAGE_OCCLUSION], include_images=True)
+            .values(note_types=[NoteType.IMAGE_OCCLUSION], include_images=False)
         )
 
     with pytest.raises(UnreadableJobRequestError):

@@ -10,7 +10,6 @@ from deckly.domain.exceptions import InvalidGenerationRequestError
 from deckly.domain.generation import (
     MAX_CARD_COUNT,
     MIN_CARD_COUNT,
-    UNGENERATABLE_NOTE_TYPES,
     Difficulty,
     DocumentGenerationFingerprint,
     Fingerprint,
@@ -40,9 +39,7 @@ def request_with(
 
 
 def test_every_generatable_note_type_can_be_requested_together_with_images() -> None:
-    note_types = tuple(
-        note_type for note_type in NOTE_FIELDS_BY_TYPE if note_type not in UNGENERATABLE_NOTE_TYPES
-    )
+    note_types = tuple(NOTE_FIELDS_BY_TYPE)
 
     assert request_with(*note_types, include_images=True).note_types == note_types
 
@@ -62,11 +59,8 @@ def test_image_occlusion_without_images_is_rejected(note_types: tuple[NoteType, 
     [(NoteType.IMAGE_OCCLUSION,), (NoteType.BASIC, NoteType.IMAGE_OCCLUSION)],
     ids=["alone", "among other types"],
 )
-def test_image_occlusion_with_images_is_rejected_as_not_generated_yet(
-    note_types: tuple[NoteType, ...],
-) -> None:
-    with pytest.raises(InvalidGenerationRequestError, match="not generated yet"):
-        request_with(*note_types, include_images=True)
+def test_image_occlusion_with_images_is_a_valid_request(note_types: tuple[NoteType, ...]) -> None:
+    assert request_with(*note_types, include_images=True).note_types == note_types
 
 
 def test_every_other_note_type_can_be_requested_without_images() -> None:
