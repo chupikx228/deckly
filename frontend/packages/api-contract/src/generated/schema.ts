@@ -460,7 +460,25 @@ export interface components {
             version: string;
             /** @description Present only when the request carried an X-Client-Id header. */
             quota?: components["schemas"]["Quota"];
+            /** @description What this deployment accepts. This server always sends it, with status "ok" or "degraded" and with or without X-Client-Id. It is optional here so that a client also works against an older server. */
+            capabilities?: components["schemas"]["GenerationCapabilities"];
         };
+        /** @description What the API is configured to accept, fixed from its start. It does not say that a worker is running or configured to match. Clients must ignore keys they do not know, and values they do not know in either array. The order of the arrays carries no meaning. */
+        GenerationCapabilities: {
+            /** @description The note types POST /generations accepts. image_occlusion is listed only when the server has a vision provider, and a request for it still needs includeImages. */
+            noteTypes: components["schemas"]["NoteType"][];
+            /** @description The kinds of source a deck can be generated from. */
+            sourceKinds: components["schemas"]["GenerationSourceKind"][];
+            /** @description The largest file POST /documents accepts. */
+            maxDocumentBytes: number;
+            /** @description The largest recording POST /recordings and /recordings/from-url accept. */
+            maxRecordingBytes: number;
+        };
+        /**
+         * @description topic is a request with a topic. The others are a request with a documentId: document from POST /documents, recording from POST /recordings or /recordings/from-url, article from POST /documents/from-url. recording is listed only when the server can transcribe.
+         * @enum {string}
+         */
+        GenerationSourceKind: "topic" | "document" | "recording" | "article";
         /** @description A client's generation budget. Counts generation jobs per client, per day. */
         Quota: {
             /** @description Jobs allowed in the current window. */

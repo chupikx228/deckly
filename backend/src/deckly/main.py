@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from deckly.application.documents import FetchArticle, FetchRecording, GetDocument, UploadDocument
 from deckly.application.generations import CancelGeneration, CreateGeneration, GetGeneration
-from deckly.application.health import CheckHealth
+from deckly.application.health import CheckHealth, GenerationCapabilities
 from deckly.application.ports import DocumentStorage, DocumentStore, RegenerationLimiter
 from deckly.application.regeneration import RegenerateNote
 from deckly.config import MAX_DOCUMENT_SOURCE_CHARACTERS, ProviderSettings, Settings, load_settings
@@ -387,6 +387,15 @@ def build_regenerate_note(settings: Settings, clients: RegenerationClients) -> R
     )
 
 
+def generation_capabilities(settings: Settings) -> GenerationCapabilities:
+    return GenerationCapabilities.for_deployment(
+        occlusion_enabled=settings.providers.vision_enabled,
+        transcription_enabled=settings.transcription.enabled,
+        max_document_bytes=settings.limits.document_max_bytes,
+        max_recording_bytes=settings.limits.recording_max_bytes,
+    )
+
+
 async def serve_metrics(request: Request) -> Response:
     exposition: object = getattr(request.app.state, METRICS_EXPOSITION_STATE, None)
     if not isinstance(exposition, MetricsExposition):
@@ -450,6 +459,7 @@ def build_lifespan(settings: Settings, observability: Observability) -> Lifespan
                         quota=quota,
                         clock=utc_now,
                         version=settings.app.version,
+                        capabilities=generation_capabilities(settings),
                     ),
                 )
                 setattr(app.state, GET_GENERATION_STATE, GetGeneration(store=store))

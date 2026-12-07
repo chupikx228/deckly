@@ -9,7 +9,7 @@ from deckly.application.health import CheckHealth, ServiceStatus
 from deckly.application.ports import Quota, QuotaReader
 from deckly.infrastructure.quota import QUOTA_WINDOW
 from tests.domain.builders import T0, client_id
-from tests.fakes import QUOTA_LIMIT, InMemoryQuota
+from tests.fakes import QUOTA_LIMIT, InMemoryQuota, deployment_capabilities
 
 pytestmark = pytest.mark.anyio
 
@@ -30,7 +30,11 @@ class GatedProbe:
 
 def check_health(*probes: GatedProbe, quota: QuotaReader | None = None) -> CheckHealth:
     return CheckHealth(
-        probes=probes, quota=InMemoryQuota() if quota is None else quota, clock=lambda: T0, version=VERSION
+        probes=probes,
+        quota=InMemoryQuota() if quota is None else quota,
+        clock=lambda: T0,
+        version=VERSION,
+        capabilities=deployment_capabilities(),
     )
 
 
@@ -51,6 +55,25 @@ async def test_any_unhealthy_dependency_reports_degraded(healthy: tuple[bool, bo
     report = await check_health(*(opened(healthy=each) for each in healthy))(None)
 
     assert report.status is ServiceStatus.DEGRADED
+
+
+async def test_every_report_carries_the_capabilities_it_was_wired_with() -> None:
+    check = check_health(opened(healthy=True))
+
+    first = await check(None)
+    second = await check(client_id(1))
+
+    assert first.capabilities is check.capabilities
+    assert second.capabilities is check.capabilities
+
+
+async def test_degraded_service_still_reports_the_capabilities() -> None:
+    check = check_health(opened(healthy=False), quota=unreadable_quota())
+
+    report = await check(client_id(1))
+
+    assert report.status is ServiceStatus.DEGRADED
+    assert report.capabilities is check.capabilities
 
 
 async def test_quota_is_read_only_for_a_client() -> None:
