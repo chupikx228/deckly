@@ -12,6 +12,7 @@ import httpx2
 
 from deckly.application.exceptions import RateLimitedError, UnreadableJobRequestError
 from deckly.application.generations import CancelGeneration, CreateGeneration, GetGeneration, lane_for
+from deckly.application.health import GenerationCapabilities
 from deckly.application.pipeline import DocumentSourcing, RunGeneration
 from deckly.application.ports import (
     FetchedMedia,
@@ -70,6 +71,8 @@ ADDRESS_QUOTA_LIMIT = 100
 QUOTA_RETRY_AFTER_SECONDS = 3600
 ADDRESS = "203.0.113.7"
 IMAGE_NUMBER_OFFSET = 1000
+DOCUMENT_MAX_BYTES = 3 * 1024 * 1024
+RECORDING_MAX_BYTES = 5 * 1024 * 1024
 MODEL_THINKING_SECONDS = 5
 RESET_SECONDS = 30
 SEARCH_ENDPOINT = SearchEndpoint(base_url="https://api.tavily.test", api_key="tvly-test", timeout_seconds=5)
@@ -404,6 +407,17 @@ def sequential_job_ids() -> Iterator[UUID]:
     while True:
         yield job_id(number)
         number += 1
+
+
+def deployment_capabilities(
+    *, occlusion_enabled: bool = False, transcription_enabled: bool = True
+) -> GenerationCapabilities:
+    return GenerationCapabilities.for_deployment(
+        occlusion_enabled=occlusion_enabled,
+        transcription_enabled=transcription_enabled,
+        max_document_bytes=DOCUMENT_MAX_BYTES,
+        max_recording_bytes=RECORDING_MAX_BYTES,
+    )
 
 
 def generation_request(topic: str = "Road signs") -> GenerationRequest:

@@ -137,6 +137,39 @@ cancels or finishes the job; a marker written for a job that ended at that same 
 
 All four provider ports are real (see below) and wired in `worker/settings.py` (`startup`).
 
+## Capabilities
+
+`GET /v1/health` also returns `capabilities`, so a client can hide what this deployment refuses.
+`main.py` (`generation_capabilities`) builds it once at startup from the settings that job admission
+and the uploads are wired with. It adds no I/O to the health check, and a `degraded` response
+carries it too. `tests/test_capabilities_wiring.py` starts the real lifespan with each combination
+of the two flags and holds what `/health` reports to what `CreateGeneration` admits.
+
+| Field               | Decided by                                                             |
+| ------------------- | ---------------------------------------------------------------------- |
+| `noteTypes`         | `image_occlusion` is listed only with `DECKLY_PROVIDER_VISION_API_KEY` |
+| `sourceKinds`       | `recording` is listed only with `DECKLY_TRANSCRIPTION_ENABLED=true`    |
+| `maxDocumentBytes`  | `DECKLY_LIMIT_DOCUMENT_MAX_BYTES`                                      |
+| `maxRecordingBytes` | `DECKLY_LIMIT_RECORDING_MAX_BYTES`                                     |
+
+**Capabilities mean "what this API accepts", not "what the workers can do".** The API reports its
+own configuration and knows nothing about the worker processes, so keeping them in step is the
+deployment's job:
+
+- `recording` means "can generate from a recording", uploaded or fetched from a URL. A deployment
+  without the transcription worker process must set `DECKLY_TRANSCRIPTION_ENABLED=false`. Otherwise
+  recording jobs are accepted and sit `queued` until the sweep fails them after
+  `DECKLY_SWEEP_RECORDING_QUEUED_STALE_AFTER_SECONDS` (3 hours).
+- Give every worker the vision key the API has. An API with a key and a worker without one reports
+  `image_occlusion` and accepts the job. That worker writes no occlusion notes: a request for only
+  `image_occlusion` fails `NO_VALID_CONTENT`, and a request that also names other types succeeds
+  without any.
+
+With `DECKLY_TRANSCRIPTION_ENABLED=false`, `POST /v1/recordings` and `/v1/recordings/from-url` still
+answer `201` and spend the upload budget. Only `POST /v1/generations` refuses the recording, with
+`422 DOCUMENT_NOT_SUPPORTED_FOR_GENERATION`. A replay of a recording request accepted before the
+switch still returns its job.
+
 ## Generation quota
 
 `POST /v1/generations` spends one unit of a per-client daily budget
@@ -720,9 +753,9 @@ requires. At these values startup asks for at least 706 s of
 `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` and 1066 s of `DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS`
 (`.env.example` documents 720 and 1080); a server without a vision key keeps 570 and 960.
 
-**Not done here.** The app does not offer `image_occlusion` in the wizard yet, and `/health` does
-not report whether a server can generate it (DEC-101, DEC-102). Regeneration of an image-occlusion
-note stays rejected.
+**Not done here.** The app does not offer `image_occlusion` in the wizard yet (DEC-101); `/health`
+reports whether a server accepts it (see "Capabilities"). Regeneration of an image-occlusion note
+stays rejected.
 
 ## Content safety
 

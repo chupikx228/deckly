@@ -169,6 +169,14 @@ export const healthSchema = z.object({
   status: healthStatusSchema,
   version: z.string(),
   quota: quotaSchema.optional(),
+  capabilities: z
+    .object({
+      noteTypes: z.array(z.string()),
+      sourceKinds: z.array(z.string()),
+      maxDocumentBytes: z.number().int().positive(),
+      maxRecordingBytes: z.number().int().positive(),
+    })
+    .optional(),
 });
 
 export const generationRequestSchema = z

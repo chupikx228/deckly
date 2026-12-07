@@ -592,9 +592,41 @@ Redis; when it cannot be read in time, `quota` is left out and `status` is `degr
 {
   "status": "ok",
   "version": "1.0.0",
-  "quota": { "limit": 20, "remaining": 17, "resetsAt": "2026-08-15T00:00:00Z" }
+  "quota": { "limit": 20, "remaining": 17, "resetsAt": "2026-08-15T00:00:00Z" },
+  "capabilities": {
+    "noteTypes": ["basic", "basic_reversed", "cloze", "image_occlusion"],
+    "sourceKinds": ["topic", "document", "recording", "article"],
+    "maxDocumentBytes": 26214400,
+    "maxRecordingBytes": 50331648
+  }
 }
 ```
+
+(`noteTypes` is shortened here.)
+
+**`capabilities`** says what this deployment accepts, so the client can offer only that. The server
+always sends it, with `ok` or `degraded` and with or without `X-Client-Id`. It is fixed when the
+API starts and checking it costs nothing. The spec marks it optional only so that a client also
+works against an older server; a client that finds none should not offer `image_occlusion`.
+
+| Field               | Notes                                                                       |
+| ------------------- | --------------------------------------------------------------------------- |
+| `noteTypes`         | Types `POST /generations` accepts. `image_occlusion` needs a vision key.    |
+| `sourceKinds`       | `topic`, `document`, `article`, and `recording` when the server transcribes |
+| `maxDocumentBytes`  | Largest file `POST /documents` accepts                                      |
+| `maxRecordingBytes` | Largest recording `POST /recordings` and `/recordings/from-url` accept      |
+
+Clients ignore keys they do not know, and values they do not know in `noteTypes` and
+`sourceKinds`, so the server can add either without breaking them. The order of the arrays carries
+no meaning.
+
+`recording` means "can generate from a recording", whether it was uploaded or fetched from a URL.
+It does not mean the upload is refused without it: both recording endpoints still answer `201`, and
+`POST /generations` is what answers `422 DOCUMENT_NOT_SUPPORTED_FOR_GENERATION`. An
+`image_occlusion` request still needs `includeImages: true`.
+
+These are the API's own settings. They do not say that a worker is running, or configured to
+match; see "Capabilities" in `backend/README.md`.
 
 ## Quota
 

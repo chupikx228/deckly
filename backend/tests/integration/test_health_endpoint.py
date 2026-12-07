@@ -11,6 +11,8 @@ import pytest
 from pydantic import PostgresDsn, RedisDsn
 
 from deckly.config import Settings
+from deckly.domain.generation import SourceKind
+from deckly.domain.notes.note_type import NoteType
 from deckly.main import API_PREFIX, create_app
 from tests.transport.openapi import spec_errors
 
@@ -81,6 +83,22 @@ class Service:
     client: httpx2.AsyncClient
     proxies: dict[Dependency, Proxy]
     version: str
+    capabilities: dict[str, object]
+
+
+def configured_capabilities(settings: Settings) -> dict[str, object]:
+    note_types = [str(note_type) for note_type in NoteType]
+    source_kinds = [str(kind) for kind in SourceKind]
+    if not settings.providers.vision_enabled:
+        note_types.remove(NoteType.IMAGE_OCCLUSION)
+    if not settings.transcription.enabled:
+        source_kinds.remove(SourceKind.RECORDING)
+    return {
+        "noteTypes": note_types,
+        "sourceKinds": source_kinds,
+        "maxDocumentBytes": settings.limits.document_max_bytes,
+        "maxRecordingBytes": settings.limits.recording_max_bytes,
+    }
 
 
 def postgres_at(settings: Settings, port: int) -> PostgresDsn:
@@ -141,7 +159,12 @@ async def service(settings: Settings, restored_logging: None) -> AsyncIterator[S
             httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://deckly") as client,
         ):
             try:
-                yield Service(client=client, proxies=proxies, version=settings.app.version)
+                yield Service(
+                    client=client,
+                    proxies=proxies,
+                    version=settings.app.version,
+                    capabilities=configured_capabilities(settings),
+                )
             finally:
                 for proxy in proxies.values():
                     proxy.thaw()
@@ -174,14 +197,14 @@ async def until_ok(service: Service) -> dict[str, object]:
 async def test_health_is_ok_with_the_version_and_no_quota(service: Service) -> None:
     body, _ = await health(service)
 
-    assert body == {"status": "ok", "version": service.version}
+    assert body == {"status": "ok", "version": service.version, "capabilities": service.capabilities}
 
 
 async def test_health_carries_the_quota_only_when_a_client_id_is_sent(service: Service) -> None:
     body, _ = await health(service, {"X-Client-Id": str(uuid4())})
 
     assert body["status"] == "ok"
-    assert set(body) == {"status", "version", "quota"}
+    assert set(body) == {"status", "version", "quota", "capabilities"}
 
 
 @pytest.mark.parametrize("dependency", list(Dependency))
@@ -212,6 +235,7 @@ async def test_unreachable_dependency_makes_health_degraded(service: Service, de
     body, elapsed = await health(service, {"X-Client-Id": str(uuid4())})
 
     assert body["status"] == "degraded"
+    assert body["capabilities"] == service.capabilities
     assert ("quota" in body) is (dependency is Dependency.POSTGRES)
     assert elapsed < BOUND_SECONDS[dependency] + 1
 
@@ -224,7 +248,7 @@ async def test_frozen_redis_leaves_the_quota_out_of_a_degraded_health_within_its
 
     body, elapsed = await health(service, {"X-Client-Id": str(uuid4())})
 
-    assert body == {"status": "degraded", "version": service.version}
+    assert body == {"status": "degraded", "version": service.version, "capabilities": service.capabilities}
     assert elapsed < REDIS_TIMEOUT_SECONDS + 1
 
     service.proxies[Dependency.REDIS].thaw()

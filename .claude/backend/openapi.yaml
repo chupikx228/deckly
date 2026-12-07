@@ -1052,6 +1052,51 @@ components:
         quota:
           $ref: '#/components/schemas/Quota'
           description: Present only when the request carried an X-Client-Id header.
+        capabilities:
+          $ref: '#/components/schemas/GenerationCapabilities'
+          description: >
+            What this deployment accepts. This server always sends it, with status "ok" or
+            "degraded" and with or without X-Client-Id. It is optional here so that a client also
+            works against an older server.
+
+    GenerationCapabilities:
+      type: object
+      required: [noteTypes, sourceKinds, maxDocumentBytes, maxRecordingBytes]
+      description: >
+        What the API is configured to accept, fixed from its start. It does not say that a worker
+        is running or configured to match. Clients must ignore keys they do not know, and values
+        they do not know in either array. The order of the arrays carries no meaning.
+      properties:
+        noteTypes:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/NoteType'
+          description: >
+            The note types POST /generations accepts. image_occlusion is listed only when the
+            server has a vision provider, and a request for it still needs includeImages.
+        sourceKinds:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/GenerationSourceKind'
+          description: The kinds of source a deck can be generated from.
+        maxDocumentBytes:
+          type: integer
+          minimum: 1
+          description: The largest file POST /documents accepts.
+        maxRecordingBytes:
+          type: integer
+          minimum: 1
+          description: The largest recording POST /recordings and /recordings/from-url accept.
+
+    GenerationSourceKind:
+      type: string
+      enum: [topic, document, recording, article]
+      description: >
+        topic is a request with a topic. The others are a request with a documentId: document from
+        POST /documents, recording from POST /recordings or /recordings/from-url, article from
+        POST /documents/from-url. recording is listed only when the server can transcribe.
 
     Quota:
       type: object
