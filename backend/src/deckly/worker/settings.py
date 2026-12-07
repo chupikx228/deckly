@@ -318,15 +318,9 @@ def build_occlusion_stage(
     )
 
 
-def occlusion_handler(providers: ProviderSettings, drafts_per_job: int) -> OcclusionDraftHandler | None:
-    if not providers.vision_enabled:
-        return None
-    return OcclusionDraftHandler(max_drafts=drafts_per_job)
-
-
 def build_media_fetcher(
     providers: ProviderSettings,
-    probe: ProviderProbe,
+    observability: Observability,
     judge_llm: LlmClient,
     occlusion: OcclusionStage | None = None,
 ) -> CommonsMediaFetcher:
@@ -344,7 +338,7 @@ def build_media_fetcher(
     )
     caller = resilient_caller(
         policy,
-        probe,
+        observability.probe(ProviderOperation.IMAGE_SEARCH),
         failure_threshold=providers.media_circuit_failure_threshold,
         reset_seconds=providers.media_circuit_reset_seconds,
     )
@@ -363,6 +357,7 @@ def build_media_fetcher(
         new_id=uuid4,
         limits=limits,
         occlusion=occlusion,
+        metrics=observability.metrics,
     )
 
 
@@ -655,7 +650,7 @@ async def wire_generation(ctx: WorkerContext, parser: DocumentParser, cache_redi
 
     media = build_media_fetcher(
         settings.providers,
-        observability.probe(ProviderOperation.IMAGE_SEARCH),
+        observability,
         bounded(media_judge_llm),
         build_occlusion_stage(settings.providers, settings.limits.occlusion_drafts_per_job, observability),
     )
@@ -694,7 +689,7 @@ async def wire_generation(ctx: WorkerContext, parser: DocumentParser, cache_redi
             llm=llm,
             new_id=uuid4,
             handlers=NOTE_TYPE_HANDLERS,
-            occlusion=occlusion_handler(settings.providers, settings.limits.occlusion_drafts_per_job),
+            occlusion=OcclusionDraftHandler(max_drafts=settings.limits.occlusion_drafts_per_job),
         ),
         moderator=LlmContentModerator(llm=bounded(moderation_llm)),
         media=media,

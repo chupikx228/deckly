@@ -161,9 +161,10 @@ deployment's job:
   recording jobs are accepted and sit `queued` until the sweep fails them after
   `DECKLY_SWEEP_RECORDING_QUEUED_STALE_AFTER_SECONDS` (3 hours).
 - Give every worker the vision key the API has. An API with a key and a worker without one reports
-  `image_occlusion` and accepts the job. That worker writes no occlusion notes: a request for only
-  `image_occlusion` fails `NO_VALID_CONTENT`, and a request that also names other types succeeds
-  without any.
+  `image_occlusion` and accepts the job. That worker still writes the drafts but cannot locate their
+  labels, so each ends `unavailable`, a failed outcome: a request for only `image_occlusion` fails
+  `PROVIDER_UNAVAILABLE`, and a mixed request keeps its other notes and is not cached (see "Image
+  occlusion").
 
 With `DECKLY_TRANSCRIPTION_ENABLED=false`, `POST /v1/recordings` and `/v1/recordings/from-url` still
 answer `201` and spend the upload budget. Only `POST /v1/generations` refuses the recording, with
@@ -323,8 +324,8 @@ question, answer and set of distractors, in any order, for multiple choice. `add
 cloze's `extra` do not make two notes different, and a `basic_reversed` note with its sides
 swapped is not a duplicate. At most `cardCount` notes are returned, never padded. A reply that
 yields no note ends the job `NO_VALID_CONTENT`; a reply is never retried for its content.
-`image_occlusion` is generated as a draft, not a note, and only when a vision provider is
-configured; see "Image occlusion" below.
+`image_occlusion` is generated as a draft, not a note, and only for a request the API accepted,
+which needs a vision provider there; see "Image occlusion" below.
 
 Duplicates, and a distractor that repeats the answer or another distractor, are found with one
 comparison (`domain/text.py`, `normalise_for_comparison`). It ignores case, fullwidth and
@@ -637,9 +638,9 @@ duplicate a note; attachments for unknown notes are ignored and a repeated `medi
 
 `image_occlusion` (DEC-59) is opt-in. Without `DECKLY_PROVIDER_VISION_API_KEY`, `POST
 /v1/generations` answers any request naming it with `400 VALIDATION_FAILED` before the
-idempotency key is looked up, nothing else changes, and none of the settings below is read. The
-decision, the contract and the alternatives rejected are in `.claude/backend/api-contract.md`
-("Resolved decisions", item 5).
+idempotency key is looked up, nothing else changes, and no `DECKLY_PROVIDER_VISION_*` setting
+below is read. The decision, the contract and the alternatives rejected are in
+`.claude/backend/api-contract.md` ("Resolved decisions", item 5).
 
 **Flow.** In `generating_cards` the text model writes an occlusion draft instead of a note: a
 Commons search phrase (`diagram`), 2–10 label terms (`labels`), cited sources and an optional
@@ -690,18 +691,30 @@ them.
 **Outcomes and caching.** Every draft ends in one outcome, counted in
 `deckly_occlusion_drafts_total{outcome}`:
 
-| Outcome           | Kind     | When                                                                                                |
-| ----------------- | -------- | --------------------------------------------------------------------------------------------------- |
-| `attached`        | note     | at least one valid region                                                                           |
-| `no_hit`          | rejected | no search hit, no licensed candidate, or the judge accepted none                                    |
-| `image_rejected`  | rejected | thumbnail refused: over the cap, not an image, 404, a redirect                                      |
-| `unusable`        | rejected | verdict other than `usable`, a refusal, or more than 30 regions                                     |
-| `no_valid_box`    | rejected | `usable` but no box survives validation                                                             |
-| `search_failed`   | failed   | Commons search outage                                                                               |
-| `judge_failed`    | failed   | the image judge left the draft out                                                                  |
-| `download_failed` | failed   | thumbnail outage, `403`, open circuit                                                               |
-| `vision_failed`   | failed   | outage, `429`/`5xx` after retries, open circuit, unreadable reply, no vision provider on the worker |
-| `deadline`        | failed   | still running at `DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS`                                    |
+| Outcome           | Kind     | When                                                                  |
+| ----------------- | -------- | --------------------------------------------------------------------- |
+| `attached`        | note     | at least one valid region                                             |
+| `no_hit`          | rejected | no search hit, no licensed candidate, or the judge accepted none      |
+| `image_rejected`  | rejected | thumbnail refused: over the cap, not an image, 404, a redirect        |
+| `unusable`        | rejected | verdict other than `usable`, a refusal, or more than 30 regions       |
+| `no_valid_box`    | rejected | `usable` but no box survives validation                               |
+| `search_failed`   | failed   | Commons search outage                                                 |
+| `judge_failed`    | failed   | the image judge left the draft out                                    |
+| `download_failed` | failed   | thumbnail outage, `403`, open circuit                                 |
+| `vision_failed`   | failed   | outage, `429`/`5xx` after retries, open circuit, unreadable reply     |
+| `deadline`        | failed   | still running at `DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS`      |
+| `unavailable`     | failed   | the worker has no vision key; nothing is searched, downloaded or sent |
+
+`unavailable` and `vision_failed` have different causes. `unavailable` is a deployment error that
+lasts until the worker gets the key: it is counted as
+`deckly_occlusion_drafts_total{outcome="unavailable"}` and logged once per job as the
+`occlusion_unavailable` warning, with the number of drafts. `vision_failed` is the provider failing a
+call: `outcome="vision_failed"`, logged per draft as `occlusion_draft_not_located`.
+
+On a worker without a vision key, every draft that passes validation and the content filter ends
+failed (DEC-105): the result is not cached, and a request for only `image_occlusion` fails
+`PROVIDER_UNAVAILABLE`. When no draft gets that far, a mixed request is cached without occlusion
+notes, exactly as on a worker with a key.
 
 A failed draft makes the result uncacheable even though it never becomes a note (rejected ones do
 not), exactly like a note that lost its image to a failure. A request for only `image_occlusion`

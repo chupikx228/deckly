@@ -1,4 +1,6 @@
 import asyncio
+import logging
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -10,6 +12,7 @@ from deckly.infrastructure.llm.client import LlmReply
 from deckly.infrastructure.media.client import ImageCandidate, MediaUnavailableError
 from deckly.infrastructure.media.fetcher import CommonsMediaFetcher
 from deckly.infrastructure.media.judging import OMITTED, Ranking, Shortlist, Verdict
+from deckly.infrastructure.observability.metrics import Metrics
 from deckly.infrastructure.resilience import ResilientCaller
 from deckly.infrastructure.vision.locator import DraftOutcome, OcclusionStage
 from tests.domain.builders import basic_note, result_with
@@ -21,6 +24,7 @@ from tests.fakes import (
     ImageOutcome,
     Judging,
     ManualTime,
+    fresh_metrics,
     fresh_probe,
     hang_forever,
     sequential_job_ids,
@@ -227,6 +231,11 @@ async def test_drafts_over_the_per_job_cap_are_never_searched() -> None:
     assert reason_of(fetched.missing, SECOND_DRAFT) is MissingImageReason.FAILED
 
 
+def unavailable_drafts(metrics: Metrics, outcome: DraftOutcome = DraftOutcome.UNAVAILABLE) -> float:
+    value = metrics.registry.get_sample_value("deckly_occlusion_drafts_total", {"outcome": outcome})
+    return 0.0 if value is None else value
+
+
 async def test_without_a_vision_provider_every_draft_is_failed_and_nothing_is_searched() -> None:
     media = fetcher((candidate("File:Heart.svg"),), stage=None)
 
@@ -235,6 +244,35 @@ async def test_without_a_vision_provider_every_draft_is_failed_and_nothing_is_se
     assert isinstance(media.client, FakeImageSearchClient)
     assert media.client.searches == []
     assert fetched.missing == (MissingImage(client_id=DRAFT.client_id, reason=MissingImageReason.FAILED),)
+
+
+async def test_drafts_without_a_vision_provider_are_counted_and_logged_apart_from_a_vision_outage(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    metrics = fresh_metrics()
+    media = replace(fetcher((candidate("File:Stop.svg"),), stage=None), metrics=metrics)
+
+    fetched = await media.fetch(JOB, RESULT, (NOTE_QUERY,), (DRAFT, SECOND_DRAFT))
+
+    assert [attachment.client_id for attachment in fetched.attachments] == [NOTE.client_id]
+    assert unavailable_drafts(metrics) == 2
+    assert unavailable_drafts(metrics, DraftOutcome.VISION_FAILED) == 0
+    [record] = [record for record in caplog.records if record.message == "occlusion_unavailable"]
+    assert record.levelno == logging.WARNING
+    assert record.__dict__["occlusion_drafts"] == 2
+    assert record.__dict__["outcome"] is DraftOutcome.UNAVAILABLE
+
+
+async def test_keyless_request_without_drafts_counts_and_logs_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    metrics = fresh_metrics()
+    media = replace(fetcher((candidate("File:Stop.svg"),), stage=None), metrics=metrics)
+
+    await media.fetch(JOB, RESULT, (NOTE_QUERY,), ())
+
+    assert unavailable_drafts(metrics) == 0
+    assert [record for record in caplog.records if record.message == "occlusion_unavailable"] == []
 
 
 async def test_closing_the_fetcher_closes_the_occlusion_clients() -> None:

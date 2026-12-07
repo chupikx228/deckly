@@ -3,6 +3,7 @@ import inspect
 import logging
 import math
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import get_args, override
 from uuid import UUID, uuid4
 
@@ -19,6 +20,7 @@ from deckly.application.housekeeping import (
     StalenessPolicy,
     SweepStaleJobs,
 )
+from deckly.application.pipeline import RunGeneration
 from deckly.application.ports import QueueLane
 from deckly.config import (
     DEFAULT_MODERATION_MAX_CONCURRENCY,
@@ -33,6 +35,7 @@ from deckly.config import (
 )
 from deckly.domain.generation import MAX_CARD_COUNT
 from deckly.domain.job import GenerationJob, JobStatus
+from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import OcclusionDraftHandler
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.llm.anthropic_client import AnthropicLlmClient
@@ -62,6 +65,9 @@ from deckly.worker.settings import (
     MEDIA_FETCHER_KEY,
     MEDIA_JUDGE_LLM_CLIENT_KEY,
     MODERATION_LLM_CLIENT_KEY,
+    OBSERVABILITY_KEY,
+    RUN_GENERATION_KEY,
+    SETTINGS_KEY,
     SOURCE_RETRIEVER_KEY,
     STORAGE_CLIENT_KEY,
     SWEEP_STALE_JOBS_KEY,
@@ -74,11 +80,12 @@ from deckly.worker.settings import (
     build_occlusion_stage,
     build_source_retriever,
     build_vision_client,
+    from_context,
     housekeeping_cron_jobs,
     moderation_llm_client,
-    occlusion_handler,
     run_housekeeping,
     shutdown,
+    startup,
 )
 from tests.documents import STORAGE_ENDPOINT, InMemoryDocumentStorage, InMemoryDocumentStore, document
 from tests.domain.builders import T0
@@ -98,6 +105,7 @@ from tests.fakes import (
     job_id,
     scope,
 )
+from tests.test_capabilities_wiring import deployment_settings, skip_connection_check
 
 pytestmark = pytest.mark.anyio
 
@@ -217,7 +225,7 @@ async def test_media_fetcher_searches_commons_behind_the_resilience_layer_with_t
     None
 ):
     judge_llm = FakeLlmClient()
-    fetcher = build_media_fetcher(provider_settings("anthropic"), fresh_probe(), judge_llm)
+    fetcher = build_media_fetcher(provider_settings("anthropic"), fresh_observability(), judge_llm)
 
     assert isinstance(fetcher, CommonsMediaFetcher)
     assert isinstance(fetcher.client, CommonsImageSearchClient)
@@ -534,11 +542,28 @@ def test_vision_client_cannot_be_built_without_its_key() -> None:
         build_vision_client(provider_settings("anthropic"), fresh_observability())
 
 
-def test_generator_is_offered_occlusion_only_when_a_vision_key_is_set() -> None:
-    assert occlusion_handler(provider_settings("anthropic"), 3) is None
-    assert occlusion_handler(with_vision(provider_settings("anthropic")), 3) == OcclusionDraftHandler(
-        max_drafts=3
+@pytest.mark.parametrize("vision", [False, True], ids=["without_vision_key", "with_vision_key"])
+async def test_generator_is_offered_occlusion_with_or_without_a_vision_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, vision: bool
+) -> None:
+    monkeypatch.setattr(worker_settings, "verify_connection", skip_connection_check)
+    settings = deployment_settings(monkeypatch, tmp_path, vision=vision, transcription=False)
+    observability = fresh_observability()
+    ctx: WorkerContext = {SETTINGS_KEY: settings, OBSERVABILITY_KEY: observability}
+
+    await startup(ctx)
+    try:
+        run = from_context(ctx, RUN_GENERATION_KEY, RunGeneration)
+        media = from_context(ctx, MEDIA_FETCHER_KEY, CommonsMediaFetcher)
+    finally:
+        await shutdown(ctx)
+
+    assert isinstance(run.generator, LlmCardGenerator)
+    assert run.generator.occlusion == OcclusionDraftHandler(
+        max_drafts=settings.limits.occlusion_drafts_per_job
     )
+    assert (media.occlusion is not None) is vision
+    assert media.metrics is observability.metrics
 
 
 def test_the_vision_gate_is_built_in_one_place() -> None:
