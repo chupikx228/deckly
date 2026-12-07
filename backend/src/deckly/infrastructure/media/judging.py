@@ -3,6 +3,7 @@ from typing import Protocol
 
 from deckly.domain.deck import Deck
 from deckly.domain.media import Media
+from deckly.domain.notes.image_occlusion import OcclusionDraft
 from deckly.domain.notes.note import Note
 from deckly.infrastructure.media.client import ImageCandidate
 
@@ -15,7 +16,7 @@ class ShortlistedImage:
 
 @dataclass(frozen=True, slots=True)
 class Shortlist:
-    note: Note
+    note: Note | OcclusionDraft
     picture: str
     images: tuple[ShortlistedImage, ...]
 

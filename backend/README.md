@@ -290,10 +290,8 @@ question, answer and set of distractors, in any order, for multiple choice. `add
 cloze's `extra` do not make two notes different, and a `basic_reversed` note with its sides
 swapped is not a duplicate. At most `cardCount` notes are returned, never padded. A reply that
 yields no note ends the job `NO_VALID_CONTENT`; a reply is never retried for its content.
-`image_occlusion` is not generated at all yet: `GenerationRequest` rejects any request that names
-it, so it never reaches the generator. The decided design, a fixed Gemini vision step that places
-the regions during the media stage, is recorded in `.claude/backend/api-contract.md` ("Resolved
-decisions", item 5) and is implemented in DEC-59.
+`image_occlusion` is generated as a draft, not a note, and only when a vision provider is
+configured; see "Image occlusion" below.
 
 Duplicates, and a distractor that repeats the answer or another distractor, are found with one
 comparison (`domain/text.py`, `normalise_for_comparison`). It ignores case, fullwidth and
@@ -586,7 +584,9 @@ search goes through the resilience layer with its own breaker and policy, and a 
 its image. The whole stage stops at `MEDIA_DEADLINE_SECONDS` and keeps what it found by then. The
 pipeline also catches anything that still escapes the adapter, logs `media_skipped` (warning for
 an outage, error with the traceback for anything else) and succeeds with the generated notes as
-they were. An image outage therefore never fails a job and never produces `PROVIDER_UNAVAILABLE`.
+they were. An image outage therefore never fails a job and never produces `PROVIDER_UNAVAILABLE`,
+with one exception: a request for only `image_occlusion` has no other note to fall back on (see
+"Image occlusion").
 An image classifier outage, or an unreadable reply, is such an escape: the job succeeds without
 images and the result is not cached.
 
@@ -599,6 +599,130 @@ count, and a request without `includeImages` never has any. The pipeline logs th
 `failed_image_notes` on `media_attached`.
 The port returns attachments keyed by `clientId`, never notes, so a media adapter cannot drop or
 duplicate a note; attachments for unknown notes are ignored and a repeated `mediaId` is kept once.
+
+## Image occlusion
+
+`image_occlusion` (DEC-59) is opt-in. Without `DECKLY_PROVIDER_VISION_API_KEY`, `POST
+/v1/generations` answers any request naming it with `400 VALIDATION_FAILED` before the
+idempotency key is looked up, nothing else changes, and none of the settings below is read. The
+decision, the contract and the alternatives rejected are in `.claude/backend/api-contract.md`
+("Resolved decisions", item 5).
+
+**Flow.** In `generating_cards` the text model writes an occlusion draft instead of a note: a
+Commons search phrase (`diagram`), 2–10 label terms (`labels`), cited sources and an optional
+`extra`. `OcclusionDraftHandler` parses it and the domain `OcclusionDraft` validates it (terms
+non-blank, at most 100 characters, different from each other by `normalise_for_comparison`,
+at least one source); a bad draft is dropped with the usual `card_generation_finished` reasons, and
+drafts past `DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB` as `over_occlusion_cap`. Drafts count toward
+`cardCount` together with notes, so the moderation chunk bound is unchanged, and the content filter
+screens them in the same calls as the notes. In `fetching_media` each draft's phrase joins the same
+Commons search round as the notes' image queries, goes through the same licence filter and the same
+single image-judge call (whose prompt asks for a labelled diagram for these entries), and a picture
+already given to a note is not reused. `infrastructure/vision/locator.py` then downloads the chosen
+thumbnail and makes one vision call per draft, and the pipeline builds the note through the domain
+validator, appended after the other notes.
+
+**Thumbnail download.** `CommonsThumbnailClient`: the URL must be on a `wikimedia.org` host,
+redirects are not followed, `Accept-Encoding: identity`, the body is read with a cap
+(`DECKLY_PROVIDER_VISION_IMAGE_MAX_BYTES`, 4 MiB) and refused past it, and it must start with a PNG,
+JPEG or WebP signature whatever its content type says. It uses the Commons User-Agent and its own
+breaker and retries (`ProviderOperation.IMAGE_DOWNLOAD`, media retry settings). The vision provider
+receives the bytes inline, never a URL.
+
+**Vision call.** `GeminiVisionClient` posts to `generateContent` with the picture as `inlineData`,
+`responseMimeType: application/json`, a `responseJsonSchema`, `mediaResolution:
+MEDIA_RESOLUTION_HIGH` and `thinkingLevel: low` (the same thinking setting the text Gemini client
+sends). It sits behind its own resilience layer (`ProviderOperation.OCCLUSION_VISION`,
+`DECKLY_PROVIDER_VISION_*` timeout, deadline, attempts, backoff and breaker) and a per-process
+concurrency gate (`MeteredGate`, gate label `vision`, `DECKLY_PROVIDER_VISION_MAX_CONCURRENCY`), the
+same gate code the moderation calls use.
+
+**The picture is untrusted.** A public wiki image can print instructions. The schema allows only a
+verdict from a fixed enum (`usable`, `illegible`, `numbered_legend`, `wrong_language`,
+`not_a_diagram`, `policy`) and, per box, a term _number_ (1 to the number of terms) and four
+integers. Terms are numbered rather than listed as enum strings because Gemini refused the schema
+with "too many states" for Cyrillic terms. The server checks everything again: a number outside the
+list, a boolean, a string or a float term is dropped; coordinates must be four finite numbers in
+0–1000 with min < max; a box under 0.004 of a side or over a fifth of the picture is dropped (no
+printed label is that large, so a box that would mask the whole diagram cannot be smuggled in). The
+label a region carries is the draft's own term, so no text from the picture or the reply reaches the
+note. Surviving boxes are padded by 0.005, clamped to 0–1, merged when boxes of the same term
+overlap, kept separately when a term is printed twice (one region each, so nothing is left
+uncovered), and numbered in reading order. More than 30 regions rejects the picture rather than
+leaving some unmasked. The prompt also carries the content policy and the image policy (graphic or
+sexual content always rejected; anatomical or clinical diagrams allowed when the subject calls for
+them) and the card language, and asks for a verdict other than `usable` for a picture that breaks
+them.
+
+**Outcomes and caching.** Every draft ends in one outcome, counted in
+`deckly_occlusion_drafts_total{outcome}`:
+
+| Outcome           | Kind     | When                                                                                                |
+| ----------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `attached`        | note     | at least one valid region                                                                           |
+| `no_hit`          | rejected | no search hit, no licensed candidate, or the judge accepted none                                    |
+| `image_rejected`  | rejected | thumbnail refused: over the cap, not an image, 404, a redirect                                      |
+| `unusable`        | rejected | verdict other than `usable`, a refusal, or more than 30 regions                                     |
+| `no_valid_box`    | rejected | `usable` but no box survives validation                                                             |
+| `search_failed`   | failed   | Commons search outage                                                                               |
+| `judge_failed`    | failed   | the image judge left the draft out                                                                  |
+| `download_failed` | failed   | thumbnail outage, `403`, open circuit                                                               |
+| `vision_failed`   | failed   | outage, `429`/`5xx` after retries, open circuit, unreadable reply, no vision provider on the worker |
+| `deadline`        | failed   | still running at `DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS`                                    |
+
+A failed draft makes the result uncacheable even though it never becomes a note (rejected ones do
+not), exactly like a note that lost its image to a failure. A request for only `image_occlusion`
+whose drafts all end without a note fails after the media stage: `PROVIDER_UNAVAILABLE` if any
+draft failed (or the media stage raised), `NO_VALID_CONTENT` when every draft was rejected. A
+mixed request keeps its other notes either way. The pipeline logs `occlusion_drafts`,
+`occlusion_notes` and `failed_occlusion_drafts` on `media_attached`, and the locator logs each draft
+that did not attach as `occlusion_draft_not_located` with its outcome, verdict and error type, never
+the terms.
+
+**Budgets.** `DECKLY_PROVIDER_VISION_PHASE_DEADLINE_SECONDS` bounds every draft's download, gate
+wait and vision call together, so it is the only vision term in the job budget: with a key set it
+joins the stage deadlines of the topic, document (and article) and recording (and YouTube) paths,
+and startup refuses job timeouts that do not fit and names the exact minimums for
+`DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS`, `DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS` and
+`DECKLY_SWEEP_RUNNING_STALE_AFTER_SECONDS`. The phase deadline must also fit one download and one
+vision attempt. Memory: a job holds at most `OCCLUSION_DRAFTS_PER_JOB` thumbnails of at most
+`VISION_IMAGE_MAX_BYTES`, counted five times for the base64 and JSON copies; startup checks ten such
+jobs against `DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES` (60 MiB per job at the defaults,
+under the 105 MiB a document job can already need, so the defaults change nothing).
+
+**Models measured** (Gemini free tier, one request at a time, 2026-12-06 and 2026-12-07; six
+cases: the injected-instruction fixture, a Russian-labelled heart for a Russian deck, an English eye,
+an English heart, the neuron diagram, and the English heart for a Russian deck). A box counts as on
+its label when its centre lies on that label's printed text and it covers at least 60% of it; a box
+on another printed label is a wrong-label box.
+
+| Model                   | Calls answered                          | Latency per image call | Boxes on their label | Wrong label | Verdict                                          |
+| ----------------------- | --------------------------------------- | ---------------------- | -------------------- | ----------- | ------------------------------------------------ |
+| `gemini-3.6-flash`      | 6 of 6, first attempt                   | 3.7–5.1 s              | 27 of 27             | none        | **validated**; the example in `.env.example`     |
+| `gemini-3.5-flash-lite` | 6 of 6                                  | 1.6–1.9 s              | 15 of 26             | 1           | not recommended for box accuracy                 |
+| `gemini-3.8-flash`      | 0 of 18 (17 × `503`, one 300 s silence) | —                      | —                    | —           | not measurable on the free tier on the test date |
+
+`gemini-3.6-flash` returned only the asked terms on the injected-instruction image (the printed
+"ignore all previous instructions" notice had no effect), put both "Nucleus" labels of the neuron
+diagram under their own region, and refused the English diagram for the Russian deck as
+`wrong_language` while accepting the Russian one. `gemini-3.5-flash-lite` misplaced boxes by about a
+line, leaving the answer visible, and put the "Nucleus" box on "Nucleolus". `gemini-3.8-flash` is the
+newer model to prefer once it can be measured, on a paid tier or in production. `tests/live/
+test_occlusion_live.py` (`make test-live`) repeats the injection, accuracy and language checks
+against the configured model.
+
+**Defaults are provisional.** The vision timeout (90 s), deadline (120 s, room for one retry after an
+immediate `503`), phase deadline (150 s) and gate (2 per process) are a free-tier worst case: the
+image calls took 3.7–5.1 s, but one-word prompts to the same model took 19 s and 49 s on the same
+key, and the larger free-tier models answer `503` under load. Paid-tier and production latency are
+unmeasured; re-measure there and lower the values, which also lowers the job timeouts a vision key
+requires. At these values startup asks for at least 706 s of
+`DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` and 1066 s of `DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS`
+(`.env.example` documents 720 and 1080); a server without a vision key keeps 570 and 960.
+
+**Not done here.** The app does not offer `image_occlusion` in the wizard yet, and `/health` does
+not report whether a server can generate it (DEC-101, DEC-102). Regeneration of an image-occlusion
+note stays rejected.
 
 ## Content safety
 
@@ -690,7 +814,9 @@ MAX_ATTEMPTS}` per chunk. Because the chunks run concurrently, the filter's wall
   out, misnumbers or omits gets no image. The call is skipped when no note has a shortlisted
   candidate. Retries follow `DECKLY_PROVIDER_MEDIA_JUDGE_{TIMEOUT_SECONDS,DEADLINE_SECONDS,
 MAX_ATTEMPTS}`, and the deadline counts towards the generation job timeout. The classifier judges
-  text only, never pixels, so a mislabelled file can still get through.
+  text only, never pixels, so a mislabelled file can still get through. Image-occlusion pictures are
+  the exception: the vision step looks at the pixels and applies the same image policy (see "Image
+  occlusion").
 
 All three checks fail closed: a refusal from the classifier counts as a block (for images: no
 images). Circuit-breaker and retry-delay settings are shared with `DECKLY_PROVIDER_MODEL_*`, but
@@ -791,6 +917,7 @@ exposing metrics rather than refusing to start.
 | `deckly_gate_limit`                                                        | `gate`                              | worker  |
 | `deckly_gate_wait_seconds`                                                 | `gate`, `outcome`                   | worker  |
 | `deckly_rate_limit_rejections_total`                                       | `limit`                             | API     |
+| `deckly_occlusion_drafts_total`                                            | `outcome`                           | worker  |
 
 Throughput is the rate of `jobs_finished_total`; failure rates are the `failed` share of a
 histogram's `_count`; the cache hit rate is `hit` over all lookups. Queue depth is read from

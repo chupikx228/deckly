@@ -44,10 +44,18 @@ class OcclusionRegionBody(ResponseBody):
     y: float
     width: float
     height: float
+    label: str | None = Field(default=None, exclude_if=is_none)
 
     @classmethod
     def from_region(cls, region: OcclusionRegion) -> Self:
-        return cls(ordinal=region.ordinal, x=region.x, y=region.y, width=region.width, height=region.height)
+        return cls(
+            ordinal=region.ordinal,
+            x=region.x,
+            y=region.y,
+            width=region.width,
+            height=region.height,
+            label=region.label,
+        )
 
 
 class ImageOcclusionFieldsBody(ResponseBody):

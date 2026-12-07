@@ -247,7 +247,7 @@ export interface components {
         };
         /** @enum {string} */
         RejectionReason: "too_easy" | "too_hard" | "incorrect" | "duplicate" | "off_topic" | "other";
-        /** @description Exactly one of topic and documentId: a request with both, or with neither, is VALIDATION_FAILED, and so is either one sent as null. image_occlusion is not generated yet, so a request whose noteTypes contains it is rejected with VALIDATION_FAILED whatever includeImages says. Once it is generated, it will also need includeImages: true, because an image-occlusion note is built on an image the server fetches; the if/then below already rejects it without images, and leaving includeImages out counts as false. */
+        /** @description Exactly one of topic and documentId: a request with both, or with neither, is VALIDATION_FAILED, and so is either one sent as null. image_occlusion needs includeImages: true, because an image-occlusion note is built on an image the server fetches; the if/then below rejects it without images, and leaving includeImages out counts as false. A server with no vision provider configured rejects any request whose noteTypes contains image_occlusion with VALIDATION_FAILED, and a replay of such a request is rejected the same way before its Idempotency-Key is looked up. */
         GenerationRequest: {
             /** @description Length is checked after trimming leading and trailing whitespace, so a blank or whitespace-only topic is rejected. The trimmed value is what the server uses. The server also requires at least 3 visible characters. Whitespace, control characters, format characters such as zero-width space or BOM, combining marks, and characters that render blank (Hangul fillers, the blank Braille pattern U+2800) do not count toward that minimum, so "a\u200Bb" and "a b" are rejected. Must not contain NUL (U+0000). */
             topic?: string;
@@ -265,7 +265,7 @@ export interface components {
             cardCount: number;
             difficulty?: components["schemas"]["Difficulty"];
             /**
-             * @description A note type the server cannot generate yet is rejected with VALIDATION_FAILED, even though it is in the enum. image_occlusion is currently such a type.
+             * @description A note type this server cannot generate is rejected with VALIDATION_FAILED, even though it is in the enum. image_occlusion is such a type on a server with no vision provider configured.
              * @default [
              *       "basic"
              *     ]
@@ -326,7 +326,7 @@ export interface components {
              */
             clientId: string;
             noteType: components["schemas"]["NoteType"];
-            /** @description Shape depends on noteType. basic/basic_reversed/basic_type_in: front, back. basic_optional_reversed: front, back, addReverse (boolean). cloze: text with {{cN::...}} markers, optional extra. multiple_choice: question, answer, distractors. image_occlusion: imageId (the mediaId of one of this note's own images), regions with unique ordinals that lie entirely within the image, optional extra. */
+            /** @description Shape depends on noteType. basic/basic_reversed/basic_type_in: front, back. basic_optional_reversed: front, back, addReverse (boolean). cloze: text with {{cN::...}} markers, optional extra. multiple_choice: question, answer, distractors. image_occlusion: imageId (the mediaId of one of this note's own images), regions with unique ordinals that lie entirely within the image, optional extra. Each region is { ordinal, x, y, width, height } normalised to 0-1 and may carry an optional label, the term its mask hides (a non-blank string of at most 100 characters, left out rather than null when absent). */
             fields: {
                 [key: string]: unknown;
             };

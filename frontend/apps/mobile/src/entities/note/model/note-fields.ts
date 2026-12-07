@@ -32,6 +32,7 @@ export const imageOcclusionRegionSchema = z.object({
   y: z.number().min(0).max(1),
   width: z.number().min(0).max(1),
   height: z.number().min(0).max(1),
+  label: z.string().optional(),
 });
 
 export const imageOcclusionFieldsSchema = z.object({

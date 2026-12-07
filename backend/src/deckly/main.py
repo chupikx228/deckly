@@ -486,6 +486,7 @@ def build_lifespan(settings: Settings, observability: Observability) -> Lifespan
                             new_job_id=uuid4,
                             telemetry=telemetry,
                             transcription_enabled=settings.transcription.enabled,
+                            occlusion_enabled=settings.providers.vision_enabled,
                         ),
                     )
                     window = RegenerationWindow(

@@ -13,6 +13,7 @@ from deckly.domain.document import Document, DocumentFormat
 from deckly.domain.generation import Fingerprint, GenerationRequest, SourceKind
 from deckly.domain.job import FailureCode, GenerationJob, JobStage, JobStatus
 from deckly.domain.media import Media
+from deckly.domain.notes.image_occlusion import OcclusionDraft, OcclusionRegion
 from deckly.domain.notes.note import Note
 from deckly.domain.recording_url import YouTubeVideo
 from deckly.domain.regeneration import RegenerationRequest
@@ -89,6 +90,11 @@ class ImageQuery:
 class GeneratedCards:
     result: GenerationResult
     image_queries: tuple[ImageQuery, ...] = ()
+    occlusion_drafts: tuple[OcclusionDraft, ...] = ()
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.result.notes and not self.occlusion_drafts
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,9 +115,17 @@ class MissingImage:
 
 
 @dataclass(frozen=True, slots=True)
+class LocatedOcclusion:
+    client_id: UUID
+    media: Media
+    regions: tuple[OcclusionRegion, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class FetchedMedia:
     attachments: tuple[NoteMedia, ...] = ()
     missing: tuple[MissingImage, ...] = ()
+    occlusions: tuple[LocatedOcclusion, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +223,8 @@ class TopicModerator(Protocol):
 class ContentModerator(Protocol):
     async def screen(self, job_id: UUID, subject: str, result: GenerationResult) -> GenerationResult: ...
 
+    async def screen_cards(self, job_id: UUID, subject: str, cards: GeneratedCards) -> GeneratedCards: ...
+
 
 class MaterialModerator(Protocol):
     async def allows(
@@ -218,7 +234,11 @@ class MaterialModerator(Protocol):
 
 class MediaFetcher(Protocol):
     async def fetch(
-        self, job_id: UUID, result: GenerationResult, queries: tuple[ImageQuery, ...]
+        self,
+        job_id: UUID,
+        result: GenerationResult,
+        queries: tuple[ImageQuery, ...],
+        drafts: tuple[OcclusionDraft, ...] = (),
     ) -> FetchedMedia: ...
 
 

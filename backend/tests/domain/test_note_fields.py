@@ -59,7 +59,13 @@ IMAGE_ID = str(IMAGE.media_id)
 
 
 def region(ordinal: int = 1, **coordinates: float) -> OcclusionRegion:
-    return replace(VALID_REGION, ordinal=ordinal, **coordinates)
+    return OcclusionRegion(
+        ordinal=ordinal,
+        x=coordinates.get("x", VALID_REGION.x),
+        y=coordinates.get("y", VALID_REGION.y),
+        width=coordinates.get("width", VALID_REGION.width),
+        height=coordinates.get("height", VALID_REGION.height),
+    )
 
 
 def occlusion_note(image_id: str = IMAGE_ID, *media: Media) -> Note:
@@ -393,7 +399,13 @@ def test_image_occlusion_accepts_normalised_regions() -> None:
     ids=["whole image", "touching the far edges", "tenths summing to one", "hundredths summing to one"],
 )
 def test_region_may_reach_the_edges_of_the_image(coordinates: dict[str, float]) -> None:
-    assert region(1, **coordinates) == OcclusionRegion(ordinal=1, **coordinates)
+    assert region(1, **coordinates) == OcclusionRegion(
+        ordinal=1,
+        x=coordinates["x"],
+        y=coordinates["y"],
+        width=coordinates["width"],
+        height=coordinates["height"],
+    )
 
 
 @pytest.mark.parametrize(

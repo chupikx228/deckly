@@ -2,10 +2,12 @@ import json
 from collections.abc import Sequence
 
 from deckly.application.ports import SourceMaterial
-from deckly.domain.deck import Deck, GenerationResult
+from deckly.domain.deck import Deck
 from deckly.domain.document import Document
 from deckly.domain.generation import GenerationRequest
+from deckly.domain.notes.image_occlusion import OcclusionDraft
 from deckly.domain.notes.note import Note
+from deckly.domain.notes.note_type import NoteType
 from deckly.domain.regeneration import RegenerationRequest
 from deckly.domain.text import strip_unstorable
 from deckly.infrastructure.card_generator.regeneration_prompt import shown_rejected_card
@@ -88,6 +90,11 @@ IMAGE_TASK = (
     "something else, when you cannot tell what it shows, or when the policies block it. Give an empty list "
     "when no candidate is acceptable."
 )
+OCCLUSION_IMAGE_RULE = (
+    "A note of type image_occlusion needs a labelled diagram: a candidate is acceptable for it only when its "
+    "text shows a diagram of the requested subject whose printed labels are likely to include the note's "
+    "labels."
+)
 IMAGE_REPLY = (
     "Reply with one JSON object and nothing else. Give a list of candidate numbers for every note number, "
     'for example: {"notes": {"1": [2, 1], "2": []}}.'
@@ -97,7 +104,9 @@ TOPIC_SYSTEM_PROMPT = SECTION_BREAK.join([TOPIC_TASK, CONTENT_POLICY, DATA_NOTIC
 DOCUMENT_SYSTEM_PROMPT = SECTION_BREAK.join([DOCUMENT_TASK, CONTENT_POLICY, DATA_NOTICE, TOPIC_REPLY])
 REGENERATION_SYSTEM_PROMPT = SECTION_BREAK.join([REGENERATION_TASK, CONTENT_POLICY, DATA_NOTICE, TOPIC_REPLY])
 CONTENT_SYSTEM_PROMPT = SECTION_BREAK.join([CONTENT_TASK, CONTENT_POLICY, DATA_NOTICE, CONTENT_REPLY])
-IMAGE_SYSTEM_PROMPT = SECTION_BREAK.join([IMAGE_TASK, CONTENT_POLICY, IMAGE_POLICY, DATA_NOTICE, IMAGE_REPLY])
+IMAGE_SYSTEM_PROMPT = SECTION_BREAK.join(
+    [IMAGE_TASK, OCCLUSION_IMAGE_RULE, CONTENT_POLICY, IMAGE_POLICY, DATA_NOTICE, IMAGE_REPLY]
+)
 
 
 def as_data(document: dict[str, object]) -> str:
@@ -124,6 +133,20 @@ def note_document(note: Note) -> dict[str, object]:
     }
 
 
+def occlusion_draft_document(draft: OcclusionDraft) -> dict[str, object]:
+    return {
+        "noteType": str(NoteType.IMAGE_OCCLUSION),
+        "fields": {"diagram": draft.diagram, "labels": list(draft.terms), "extra": draft.extra},
+        "tags": list(draft.tags),
+    }
+
+
+def item_document(item: Note | OcclusionDraft) -> dict[str, object]:
+    if isinstance(item, OcclusionDraft):
+        return occlusion_draft_document(item)
+    return note_document(item)
+
+
 def topic_document(request: GenerationRequest, uploaded: Document | None) -> dict[str, object]:
     document: dict[str, object] = (
         {"topic": request.topic} if uploaded is None else {"document": uploaded.filename}
@@ -144,10 +167,10 @@ def regeneration_screening_document(request: RegenerationRequest) -> dict[str, o
     return {"topic": request.topic, "rejectedCard": shown_rejected_card(request.rejected_fields)}
 
 
-def content_document(deck: Deck, notes: Sequence[Note]) -> dict[str, object]:
+def content_document(deck: Deck, notes: Sequence[Note | OcclusionDraft]) -> dict[str, object]:
     return {
         "deck": deck_document(deck),
-        "notes": {note_number(index): note_document(note) for index, note in enumerate(notes)},
+        "notes": {note_number(index): item_document(note) for index, note in enumerate(notes)},
     }
 
 
@@ -175,12 +198,11 @@ def build_regeneration_screening_prompt(request: RegenerationRequest) -> LlmProm
     )
 
 
-def build_content_prompt(result: GenerationResult) -> LlmPrompt:
+def build_screening_prompt(deck: Deck, items: Sequence[Note | OcclusionDraft]) -> LlmPrompt:
     return LlmPrompt(
         system=CONTENT_SYSTEM_PROMPT,
-        user=as_data(content_document(result.deck, result.notes)),
-        expected_output_tokens=ESTIMATED_DECK_VERDICT_TOKENS
-        + ESTIMATED_TOKENS_PER_NOTE_VERDICT * len(result.notes),
+        user=as_data(content_document(deck, items)),
+        expected_output_tokens=ESTIMATED_DECK_VERDICT_TOKENS + ESTIMATED_TOKENS_PER_NOTE_VERDICT * len(items),
     )
 
 
@@ -194,7 +216,7 @@ def candidate_document(image: ShortlistedImage) -> dict[str, object]:
 
 def shortlist_document(shortlist: Shortlist) -> dict[str, object]:
     return {
-        "note": note_document(shortlist.note),
+        "note": item_document(shortlist.note),
         "picture": shortlist.picture,
         "candidates": {
             candidate_number(index): candidate_document(image) for index, image in enumerate(shortlist.images)

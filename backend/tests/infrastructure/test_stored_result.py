@@ -5,6 +5,7 @@ from datetime import timedelta, timezone
 import pytest
 
 from deckly.domain.deck import GenerationResult
+from deckly.domain.notes.image_occlusion import ImageOcclusionFields
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.source import WebSource
 from deckly.infrastructure.stored_result import dump_result, load_result
@@ -47,8 +48,8 @@ GOLDEN_DOCUMENT: dict[str, object] = {
             "fields": {
                 "image_id": "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a",
                 "regions": [
-                    {"ordinal": 1, "x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
-                    {"ordinal": 3, "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5},
+                    {"ordinal": 1, "x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2, "label": None},
+                    {"ordinal": 3, "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5, "label": None},
                 ],
                 "extra": "",
             },
@@ -134,6 +135,26 @@ def test_document_stored_before_media_carried_an_attribution_still_loads() -> No
             del item["attribution"]
 
     assert load_result(legacy) == GOLDEN_RESULT
+
+
+def test_document_stored_before_regions_carried_a_label_still_loads() -> None:
+    legacy = json.loads(json.dumps(GOLDEN_DOCUMENT))
+    for note in legacy["notes"]:
+        for region in note["fields"].get("regions", []):
+            del region["label"]
+
+    assert load_result(legacy) == GOLDEN_RESULT
+
+
+def test_labelled_region_survives_a_trip_through_json_text() -> None:
+    document = json.loads(json.dumps(GOLDEN_DOCUMENT))
+    document["notes"][1]["fields"]["regions"][0]["label"] = "Aorta"
+
+    loaded = load_result(json.loads(json.dumps(dump_result(load_result(document)))))
+
+    fields = loaded.notes[1].fields
+    assert isinstance(fields, ImageOcclusionFields)
+    assert [region.label for region in fields.regions] == ["Aorta", None]
 
 
 def test_attributed_image_survives_a_trip_through_json_text() -> None:

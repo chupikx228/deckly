@@ -68,6 +68,8 @@ class ProviderOperation(StrEnum):
     DOCUMENT_UPLOAD = "document_upload"
     DOCUMENT_DELETE = "document_delete"
     DOCUMENT_DOWNLOAD = "document_download"
+    IMAGE_DOWNLOAD = "image_download"
+    OCCLUSION_VISION = "occlusion_vision"
 
 
 class AttemptOutcome(StrEnum):

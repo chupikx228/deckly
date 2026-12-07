@@ -9,8 +9,9 @@ from deckly.domain.notes.note_type import NoteType
 from deckly.domain.source import TranscriptSource
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
+from deckly.infrastructure.llm.client import LlmPrompt
 from deckly.infrastructure.moderation.moderator import LlmContentModerator
-from deckly.infrastructure.moderation.prompt import build_content_prompt, build_material_prompt
+from deckly.infrastructure.moderation.prompt import build_material_prompt, build_screening_prompt
 from deckly.infrastructure.transcription.client import BYTES_PER_SECOND, Transcript
 from deckly.transport.results import GenerationResultBody
 from tests.domain.builders import FULL_RESULT, JOB_ID, TRANSCRIPT_SOURCE
@@ -25,6 +26,10 @@ LECTURE = recording(1, seconds=130.0)
 FIRST = "A red triangle warns of a hazard ahead. It is placed well before the hazard itself."
 SECOND = "A diamond marks a priority road. A white bar on red means no entry for any vehicle."
 DECK = {"title": "Road signs", "description": "From the lecture", "tags": ["signs"]}
+
+
+def content_prompt(result: GenerationResult) -> LlmPrompt:
+    return build_screening_prompt(result.deck, result.notes)
 
 
 async def lecture_material(tmp_path: Path) -> tuple[SourceMaterial, ...]:
@@ -82,7 +87,7 @@ def test_classifier_sees_the_same_prompt_whether_notes_cite_recordings_or_the_we
         FULL_RESULT, notes=tuple(replace(note, sources=(TRANSCRIPT_SOURCE,)) for note in FULL_RESULT.notes)
     )
 
-    assert build_content_prompt(from_recordings) == build_content_prompt(FULL_RESULT)
+    assert content_prompt(from_recordings) == content_prompt(FULL_RESULT)
 
 
 async def test_moderator_screens_transcript_cited_notes_and_keeps_their_citations(tmp_path: Path) -> None:
