@@ -21,6 +21,7 @@ from deckly.domain.notes.note import Note
 from deckly.infrastructure.media.client import ImageCandidate, ImageSearch, ImageSearchClient, MediaError
 from deckly.infrastructure.media.judging import CandidateJudge, Omitted, Shortlist, ShortlistedImage, Verdict
 from deckly.infrastructure.media.licensing import licensed_image
+from deckly.infrastructure.observability.metrics import Metrics
 from deckly.infrastructure.resilience import CallSize, ResilientCaller
 from deckly.infrastructure.vision.locator import (
     FAILED_DRAFT_OUTCOMES,
@@ -170,6 +171,7 @@ class CommonsMediaFetcher:
     new_id: Callable[[], UUID]
     limits: MediaLimits
     occlusion: OcclusionStage | None = None
+    metrics: Metrics | None = None
 
     async def fetch(
         self,
@@ -195,10 +197,9 @@ class CommonsMediaFetcher:
         omitted = omitted_notes(shortlists, verdicts)
         found = DraftSearch(searched=searched_for(searched, draft_ids), picks=picks, omitted=omitted)
         occluded = await self._occlude(result.deck, located, found)
+        left_out = DraftOutcome.UNAVAILABLE if self.occlusion is None else DraftOutcome.VISION_FAILED
         unlocatable = tuple(
-            missing_draft(draft.client_id, DraftOutcome.VISION_FAILED)
-            for draft in drafts
-            if draft not in located
+            missing_draft(draft.client_id, left_out) for draft in drafts if draft not in located
         )
         failures = Counter(outcome.failure for outcome in searched.outcomes if outcome.failure is not None)
         logger.log(
@@ -234,9 +235,17 @@ class CommonsMediaFetcher:
     def _locatable(self, drafts: tuple[OcclusionDraft, ...]) -> tuple[OcclusionDraft, ...]:
         if self.occlusion is None:
             if drafts:
-                logger.warning("occlusion_unavailable", extra={"occlusion_drafts": len(drafts)})
+                self._report_unavailable(len(drafts))
             return ()
         return drafts[: self.occlusion.max_drafts]
+
+    def _report_unavailable(self, drafts: int) -> None:
+        logger.warning(
+            "occlusion_unavailable",
+            extra={"occlusion_drafts": drafts, "outcome": DraftOutcome.UNAVAILABLE},
+        )
+        if self.metrics is not None:
+            self.metrics.occlusion_drafts.labels(outcome=DraftOutcome.UNAVAILABLE).inc(drafts)
 
     async def _occlude(self, deck: Deck, drafts: tuple[OcclusionDraft, ...], found: DraftSearch) -> Occluded:
         if self.occlusion is None or not drafts:

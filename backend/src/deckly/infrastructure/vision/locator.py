@@ -30,6 +30,7 @@ class DraftOutcome(StrEnum):
     JUDGE_FAILED = "judge_failed"
     DOWNLOAD_FAILED = "download_failed"
     VISION_FAILED = "vision_failed"
+    UNAVAILABLE = "unavailable"
     DEADLINE = "deadline"
 
 
@@ -39,6 +40,7 @@ FAILED_DRAFT_OUTCOMES = frozenset(
         DraftOutcome.JUDGE_FAILED,
         DraftOutcome.DOWNLOAD_FAILED,
         DraftOutcome.VISION_FAILED,
+        DraftOutcome.UNAVAILABLE,
         DraftOutcome.DEADLINE,
     }
 )
