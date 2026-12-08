@@ -566,7 +566,7 @@ themselves.
 | 6   | Dead code            | `vulture` over `src/`, configured in `pyproject.toml`                               | `backend` / `check`         |
 | 7   | Contract tests       | `tests/transport/*_contract.py` and `test_spec_alignment.py` against `openapi.yaml` | `backend` / `test`          |
 | 8   | Coverage floors      | `pytest-cov` over unit and integration tests, `coverage report --fail-under`        | `backend` / `coverage-gate` |
-| 9   | Dependency + secrets | `pip-audit` over the locked dependencies; `gitleaks` over the full history          | `backend-audit`, `secrets`  |
+| 9   | Dependency + secrets | `pip-audit` and a yanked-release check over `uv.lock`; `gitleaks` over full history | `backend-audit`, `secrets`  |
 
 1. **Formatter check** — the language's standard formatter, in check mode. No debate about
    style in review.
@@ -578,7 +578,7 @@ themselves.
 3. **Static types / strict analysis** — the strictest mode, no escape hatches. mypy runs with
    `strict`, `disallow_any_explicit` and `disallow_any_unimported`. `make guard` fails, case-insensitively, on any
    `# type: ignore`, `# mypy: ignore-errors`, `# noqa`, `# ruff: noqa` or `# pragma: no cover`
-   under `src/`, `tests/` and `migrations/`: the repo allows no comments, so a justification for
+   under `src/`, `tests/`, `migrations/` and `scripts/`: the repo allows no comments, so a justification for
    a suppression cannot exist, and the fix goes in the code.
 4. **Layering / dependency direction** — the SRP + DIP proxy. Four import-linter contracts: the
    layer order (entrypoints → transport | infrastructure → application → domain), domain and
@@ -659,6 +659,28 @@ themselves.
    UUIDs and fake keys used as fixtures; provider-specific rules such as AWS or GCP still apply
    there). `.gitleaksignore` holds the one historical finding, a fake test key since replaced.
    GitHub's own secret scanning is a separate platform feature and stays on.
+
+   **Yanked releases (DEC-104).** A yank is not an advisory, so neither `pip-audit` nor `uv audit`
+   reports it. After `pip-audit` passes, `make audit` runs `scripts/check_yanked.py`, which reads the
+   `yanked` flag of every release `uv.lock` takes from PyPI, from the same
+   `https://pypi.org/pypi/<name>/<version>/json` document `pip-audit` fetches. The result says which
+   of two things happened:
+
+   | Output                                | Meaning                                              | Script exit |
+   | ------------------------------------- | ---------------------------------------------------- | ----------- |
+   | `yanked: ...` or `missing from PyPI:` | The lock must move to another release                | 1           |
+   | `could not check: ...`                | PyPI did not give a readable answer; rerun the check | 2           |
+
+   Packages that do not come from PyPI (the project itself, path, git and other-index sources) are
+   not checked, and each is printed as `skipped, not from PyPI`. A lockfile with nothing to check
+   exits 2 rather than passing. A request is tried three times, two and then four seconds apart,
+   with a 15-second socket timeout; a `404` is not retried. A normal run takes a few seconds. If
+   PyPI hangs on every request, the check can take about 11 minutes before it fails.
+
+   There is no ignore list: add one only when a yanked release has no replacement. A yank upstream
+   turns every pull request red without any change here, as a new advisory does. The check catches
+   only what maintainers yank: PyAV 17.1.0 and 18.0.0 have the DEC-104 double free and are not
+   yanked.
 
 Dependencies added for this gate: `pytest-cov` and `vulture` (dev group, locked in `uv.lock`),
 `pip-audit` (run through `uvx`, pinned, not in the lock) and the `gitleaks` binary (CI only).

@@ -2919,14 +2919,15 @@ make test           # pytest with coverage, no infrastructure needed; the articl
 make test-integration  # Postgres + Redis tests, appends to the coverage data; needs make up && make migrate,
                        # and ffmpeg and make model for the transcription tests
 make coverage-gate  # coverage floors; run after make test and make test-integration
-make audit          # pip-audit over uv.lock; needs network
+make audit          # pip-audit over uv.lock, then the yanked-release check; needs network
 make test-live     # calls the model provider configured in .env; needs a real key, costs money
 ```
 
 CI runs `make install`, `make check`, `make test`, then `make migrate`, `make test-integration` and
 `make coverage-gate` against Postgres and Redis service containers (`.github/workflows/ci.yml`,
 `backend` job). `make audit` runs in the `backend-audit` job and a gitleaks scan of the full git
-history runs in the `secrets` job. The numbers and the reasoning are in
+history runs in the `secrets` job. A locked release that PyPI has since yanked fails `make audit` with
+`yanked: ...`; `could not check: ...` means PyPI gave no readable answer. The numbers and the reasoning are in
 [`.claude/backend/engineering-guide.md`](../.claude/backend/engineering-guide.md) → "CI enforcement".
 
 ### Integration tests leave no rows behind

@@ -11,7 +11,7 @@ check: guard
 	uv run vulture
 
 guard:
-	@if grep -rniE '#\s*(type:\s*ignore|mypy:\s*ignore-errors|noqa|ruff:\s*noqa|pragma:\s*no cover)' src tests migrations; then \
+	@if grep -rniE '#\s*(type:\s*ignore|mypy:\s*ignore-errors|noqa|ruff:\s*noqa|pragma:\s*no cover)' src tests migrations scripts; then \
 		echo 'error: suppression comments are not allowed; fix the code instead'; exit 1; fi
 
 fix:
@@ -35,6 +35,7 @@ audit:
 		uv export --quiet --locked --no-emit-project --no-annotate --format requirements-txt > $$requirements && \
 		uvx --from pip-audit==2.10.1 pip-audit --requirement $$requirements --require-hashes --disable-pip --strict; \
 		status=$$?; rm -f $$requirements; exit $$status
+	uv run --locked --no-default-groups python -m scripts.check_yanked uv.lock
 
 test-live:
 	uv run pytest -m live
