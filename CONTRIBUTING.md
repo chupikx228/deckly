@@ -207,7 +207,8 @@ Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
     contracts, vulture dead-code scan), `make test`, `make test-integration` and
     `make coverage-gate` (coverage floors). Contract tests against `openapi.yaml` are part of
     `make test`.
-  - `backend-audit`: `make audit`, a pip-audit of the locked dependencies.
+  - `backend-audit`: `make audit`, a pip-audit of the locked dependencies, then a check that no
+    locked PyPI release has been yanked.
   - `secrets`: a gitleaks scan of the full git history, configured by `.gitleaks.toml`.
 
   The reasoning and the exact numbers are in

@@ -2290,6 +2290,18 @@ sniffed type; `-protocol_whitelist file`; `-nostdin -vn -sn -dn -map_metadata -1
 are clamped to the audio, so nothing downstream can cite past the cap either. The integration suite
 builds this lying file from a real fixture and demonstrates all four rows of the table.
 
+**The yanked PyAV 19.0.1 (DEC-104).** PyPI yanked 19.0.1 for a double free: PyAV copied a custom-order
+channel layout shallowly, so reading or decoding such a file could abort the process
+([PyAV #2444](https://github.com/PyAV-Org/PyAV/issues/2444), affected 17.1.0 to 19.0.1, fixed in 19.0.2
+and 18.1.1; 17.1.0 and 18.0.0 have the bug but are not yanked). The service was not exposed. The upload
+probe accepts a QuickTime file with such a layout, but only the `ffmpeg` program ever decodes it, and the
+engine hands faster-whisper an array. A run of the real engine with `decode_audio` and `av` replaced by
+tripwires touched neither. The transcription worker process never imports `av`; only the engine
+subprocess does, when it imports faster-whisper. The integration test that decodes with PyAV uses a mono
+file, which cannot trigger the bug. 19.0.2 still has a double free in video frame side data
+([PyAV #2526](https://github.com/PyAV-Org/PyAV/issues/2526), fixed upstream, not yet released), accepted
+because nothing here decodes video with PyAV.
+
 ### Isolation: its own queue, its own worker, its own process
 
 The ticket assumed transcription would hold the GIL for the whole job. **It does not**: CTranslate2
@@ -2539,7 +2551,7 @@ are exact pins in `uv.lock`, so `make audit` covers them.
 | --------------- | ------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | faster-whisper  | 1.2.1   | MIT                                                                     | The engine. Active repository (commits this week) but no release since 2025-10; its PyAV dependency is unbounded (`av>=11`), which is how 19.0 broke `decode_audio` |
 | ctranslate2     | 4.8.3   | MIT                                                                     | The inference runtime (released 2026-10), wheels for manylinux x86-64 and aarch64 and macOS                                                                         |
-| av (PyAV)       | 19.0.1  | BSD-3-Clause, bundling FFmpeg (LGPL-3.0) and libx264/libx265 (GPL-2.0+) | Required by faster-whisper; never called, see below                                                                                                                 |
+| av (PyAV)       | 19.0.2  | BSD-3-Clause, bundling FFmpeg (LGPL-3.0) and libx264/libx265 (GPL-2.0+) | Required by faster-whisper; never called, see below                                                                                                                 |
 | onnxruntime     | 1.31.0  | MIT                                                                     | Silero VAD; 76 MB, pulls `protobuf` (BSD-3) and `flatbuffers` (Apache-2.0)                                                                                          |
 | tokenizers      | 0.23.3  | Apache-2.0                                                              | Whisper's tokenizer                                                                                                                                                 |
 | huggingface-hub | 2.2.0   | Apache-2.0                                                              | Required by faster-whisper; offline at run time. Pulls `hf-xet`, `fsspec`, `filelock`, `tqdm`                                                                       |
@@ -2907,14 +2919,15 @@ make test           # pytest with coverage, no infrastructure needed; the articl
 make test-integration  # Postgres + Redis tests, appends to the coverage data; needs make up && make migrate,
                        # and ffmpeg and make model for the transcription tests
 make coverage-gate  # coverage floors; run after make test and make test-integration
-make audit          # pip-audit over uv.lock; needs network
+make audit          # pip-audit over uv.lock, then the yanked-release check; needs network
 make test-live     # calls the model provider configured in .env; needs a real key, costs money
 ```
 
 CI runs `make install`, `make check`, `make test`, then `make migrate`, `make test-integration` and
 `make coverage-gate` against Postgres and Redis service containers (`.github/workflows/ci.yml`,
 `backend` job). `make audit` runs in the `backend-audit` job and a gitleaks scan of the full git
-history runs in the `secrets` job. The numbers and the reasoning are in
+history runs in the `secrets` job. A locked release that PyPI has since yanked fails `make audit` with
+`yanked: ...`; `could not check: ...` means PyPI gave no readable answer. The numbers and the reasoning are in
 [`.claude/backend/engineering-guide.md`](../.claude/backend/engineering-guide.md) → "CI enforcement".
 
 ### Integration tests leave no rows behind
