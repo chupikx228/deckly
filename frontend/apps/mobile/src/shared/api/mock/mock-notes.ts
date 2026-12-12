@@ -61,9 +61,9 @@ const occlusionImage = (subject: string, mediaId: string): Media => ({
 });
 
 const MOCK_OCCLUSION_REGIONS = [
-  { ordinal: 1, x: 0.08, y: 0.12, width: 0.24, height: 0.18 },
-  { ordinal: 2, x: 0.4, y: 0.34, width: 0.26, height: 0.2 },
-  { ordinal: 3, x: 0.66, y: 0.62, width: 0.22, height: 0.22 },
+  { ordinal: 1, x: 0.08, y: 0.12, width: 0.24, height: 0.18, label: 'First part' },
+  { ordinal: 2, x: 0.4, y: 0.34, width: 0.26, height: 0.2, label: 'Second part' },
+  { ordinal: 3, x: 0.66, y: 0.62, width: 0.22, height: 0.22, label: 'Third part' },
 ] as const;
 
 const mockMedia = (subject: string, index: number): Media[] => {

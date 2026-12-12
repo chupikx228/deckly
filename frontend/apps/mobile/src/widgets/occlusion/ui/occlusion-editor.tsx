@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, type LayoutChangeEvent } from 'react-native';
 
-import type { DisplayMedia } from '@/entities/media';
+import { MediaCreditLine, type DisplayMedia } from '@/entities/media';
 import type { ImageOcclusionRegion } from '@/entities/note';
 import { Button, Text } from '@/shared/ui';
 
@@ -104,6 +104,8 @@ export const OcclusionEditor = ({ media, regions, onChange }: OcclusionEditorPro
             ))
           : null}
       </View>
+
+      <MediaCreditLine media={media} />
 
       <Text variant="caption">
         {regions.length === 0

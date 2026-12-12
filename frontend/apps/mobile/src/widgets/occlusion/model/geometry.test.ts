@@ -56,6 +56,16 @@ describe('resizeRegion', () => {
     });
   });
 
+  it('never inflates a generated box that is already below the minimum', () => {
+    const tiny = region({ width: 0.01, height: 0.015 });
+
+    expect(resizeRegion(tiny, 0, 0)).toMatchObject({ width: 0.01, height: 0.015 });
+  });
+
+  it('lets a box below the minimum grow normally', () => {
+    expect(resizeRegion(region({ width: 0.01 }), 0.1, 0).width).toBeCloseTo(0.11);
+  });
+
   it('cannot grow past the right and bottom edge', () => {
     expect(resizeRegion(region(), 1, 1)).toMatchObject({ width: 0.8, height: 0.8 });
   });

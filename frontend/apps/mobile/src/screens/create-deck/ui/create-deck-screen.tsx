@@ -99,7 +99,11 @@ export const CreateDeckScreen = () => {
 
       <View className="gap-2">
         <Text variant="overline">{t('wizard.noteTypes')}</Text>
-        <NoteTypePicker selected={form.noteTypes} onToggle={form.toggleNoteType} />
+        <NoteTypePicker
+          types={form.availableNoteTypes}
+          selected={form.noteTypes}
+          onToggle={form.toggleNoteType}
+        />
       </View>
 
       <View className="gap-2">

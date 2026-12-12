@@ -3,15 +3,17 @@ import {
   GENERATABLE_RECORDING_TYPES,
   type DocumentContentType,
 } from '@deckly/api-contract';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
+import { useServiceHealth } from '@/entities/generation';
 import type { DocumentUpload } from '@/shared/api';
 
+import { availableNoteTypes, retainAvailable } from './note-type-availability';
 import { hasUsableSource, resolveSubmitRoute } from './source-rules';
 import { useDocumentPick } from './use-document-pick';
 import { useGenerationSubmit, type GenerationRequestBase } from './use-generation-submit';
 import { useWizardFields, type WizardFields } from './use-wizard-fields';
-import { GENERATION_SOURCE, type GenerationSource } from './wizard-options';
+import { GENERATION_SOURCE, type GeneratableType, type GenerationSource } from './wizard-options';
 
 const toRequestBase = (fields: WizardFields): GenerationRequestBase => ({
   language: fields.contentLanguage,
@@ -26,6 +28,7 @@ const pickableTypes = (source: GenerationSource): readonly DocumentContentType[]
   source === GENERATION_SOURCE.RECORDING ? GENERATABLE_RECORDING_TYPES : GENERATABLE_DOCUMENT_TYPES;
 
 export interface GenerationForm extends WizardFields {
+  readonly availableNoteTypes: readonly GeneratableType[];
   readonly file: DocumentUpload | null;
   readonly uploadPercent: number;
   readonly isUploading: boolean;
@@ -40,6 +43,15 @@ export const useGenerationForm = (): GenerationForm => {
   const fields = useWizardFields();
   const { file, pickFile, clearFile } = useDocumentPick();
   const submission = useGenerationSubmit();
+  const { data: health } = useServiceHealth();
+
+  const available = useMemo(() => availableNoteTypes(health?.capabilities), [health]);
+  const noteTypes = useMemo(
+    () => retainAvailable(fields.noteTypes, available),
+    [available, fields.noteTypes],
+  );
+
+  const effectiveFields = useMemo(() => ({ ...fields, noteTypes }), [fields, noteTypes]);
 
   const { setSource, source } = fields;
   const { reset } = submission;
@@ -59,7 +71,7 @@ export const useGenerationForm = (): GenerationForm => {
   }, [pickFile, reset, source]);
 
   const canSubmit =
-    hasUsableSource(fields, file) && fields.noteTypes.length > 0 && !submission.isSubmitting;
+    hasUsableSource(fields, file) && noteTypes.length > 0 && !submission.isSubmitting;
 
   const submit = useCallback(
     (onCreated: (jobId: string) => void) => {
@@ -73,13 +85,15 @@ export const useGenerationForm = (): GenerationForm => {
         return;
       }
 
-      submission.submit({ base: toRequestBase(fields), route }, onCreated);
+      submission.submit({ base: toRequestBase(effectiveFields), route }, onCreated);
     },
-    [canSubmit, fields, file, submission],
+    [canSubmit, effectiveFields, fields, file, submission],
   );
 
   return {
     ...fields,
+    noteTypes,
+    availableNoteTypes: available,
     file,
     uploadPercent: submission.uploadPercent,
     isUploading: submission.isUploading,
