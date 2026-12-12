@@ -76,6 +76,7 @@
     "count_one": "{{count}} область",
     "count_few": "{{count}} области",
     "count_many": "{{count}} областей",
+    "count_other": "{{count}} области",
     "unavailable": "Изображение недоступно"
   }
 }
