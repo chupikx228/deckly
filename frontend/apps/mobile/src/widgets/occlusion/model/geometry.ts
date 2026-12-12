@@ -23,14 +23,16 @@ export const moveRegion = (
   y: clamp(region.y + deltaY, 0, 1 - region.height),
 });
 
+const lowerBound = (current: number): number => Math.min(MIN_REGION_SIZE, current);
+
 export const resizeRegion = (
   region: ImageOcclusionRegion,
   deltaWidth: number,
   deltaHeight: number,
 ): ImageOcclusionRegion => ({
   ...region,
-  width: clamp(region.width + deltaWidth, MIN_REGION_SIZE, 1 - region.x),
-  height: clamp(region.height + deltaHeight, MIN_REGION_SIZE, 1 - region.y),
+  width: clamp(region.width + deltaWidth, lowerBound(region.width), 1 - region.x),
+  height: clamp(region.height + deltaHeight, lowerBound(region.height), 1 - region.y),
 });
 
 export const nextOrdinal = (regions: readonly ImageOcclusionRegion[]): number =>

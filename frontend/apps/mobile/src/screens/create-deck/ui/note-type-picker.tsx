@@ -3,23 +3,20 @@ import { View } from 'react-native';
 
 import { PressableScale, Text } from '@/shared/ui';
 
-import {
-  GENERATABLE_TYPES,
-  NOTE_TYPE_LABEL_KEY,
-  type GeneratableType,
-} from '../model/wizard-options';
+import { NOTE_TYPE_LABEL_KEY, type GeneratableType } from '../model/wizard-options';
 
 export interface NoteTypePickerProps {
+  types: readonly GeneratableType[];
   selected: readonly GeneratableType[];
   onToggle: (type: GeneratableType) => void;
 }
 
-export const NoteTypePicker = ({ selected, onToggle }: NoteTypePickerProps) => {
+export const NoteTypePicker = ({ types, selected, onToggle }: NoteTypePickerProps) => {
   const { t } = useTranslation('generation');
 
   return (
     <View className="flex-row flex-wrap gap-2">
-      {GENERATABLE_TYPES.map((type) => {
+      {types.map((type) => {
         const isSelected = selected.includes(type);
 
         return (

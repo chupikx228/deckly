@@ -1,62 +1,15 @@
 import { Image } from 'expo-image';
-import type { TFunction } from 'i18next';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { LICENSE_KIND, describeLicense } from '@/shared/lib';
 import { Text } from '@/shared/ui';
 
-import { resolveCredit, type DisplayMedia, type MediaCredit } from '../model/display-media';
+import type { DisplayMedia } from '../model/display-media';
+import { MediaCreditLine } from './media-credit-line';
 
 const FALLBACK_ASPECT_RATIO = 4 / 3;
 const TRANSITION_MS = 160;
-
-const toCaption = (credit: MediaCredit, t: TFunction<'common'>): string => {
-  const license = credit.license === null ? null : describeLicense(credit.license);
-
-  if (license === null) {
-    return credit.author === null ? '' : t('media.creditOnly', { author: credit.author });
-  }
-
-  if (license.kind === LICENSE_KIND.PUBLIC_DOMAIN) {
-    return credit.author === null
-      ? t('media.publicDomain')
-      : t('media.creditPublicDomain', { author: credit.author });
-  }
-
-  return credit.author === null
-    ? t('media.licensed', { license: license.label })
-    : t('media.creditLicensed', { author: credit.author, license: license.label });
-};
-
-interface CreditLineProps {
-  caption: string;
-  sourceUrl: string | null;
-  onOpenSource: () => void;
-}
-
-const CreditLine = ({ caption, sourceUrl, onOpenSource }: CreditLineProps) => {
-  if (caption.length === 0) {
-    return null;
-  }
-
-  if (sourceUrl === null) {
-    return (
-      <Text variant="caption" numberOfLines={2}>
-        {caption}
-      </Text>
-    );
-  }
-
-  return (
-    <Pressable accessibilityRole="link" onPress={onOpenSource}>
-      <Text variant="caption" numberOfLines={2} className="underline">
-        {caption}
-      </Text>
-    </Pressable>
-  );
-};
 
 export interface NoteImageProps {
   media: DisplayMedia;
@@ -66,10 +19,6 @@ export const NoteImage = ({ media }: NoteImageProps) => {
   const { t } = useTranslation('common');
   const [hasFailed, setHasFailed] = useState(false);
 
-  const credit = resolveCredit(media);
-  const caption = credit === null ? '' : toCaption(credit, t);
-  const sourceUrl = credit?.sourceUrl ?? null;
-
   const imageStyle = useMemo(
     () => ({ aspectRatio: media.aspectRatio ?? FALLBACK_ASPECT_RATIO }),
     [media.aspectRatio],
@@ -78,12 +27,6 @@ export const NoteImage = ({ media }: NoteImageProps) => {
   const handleFailure = useCallback(() => {
     setHasFailed(true);
   }, []);
-
-  const handleOpenSource = useCallback(() => {
-    if (sourceUrl !== null) {
-      void Linking.openURL(sourceUrl);
-    }
-  }, [sourceUrl]);
 
   if (hasFailed) {
     return (
@@ -109,7 +52,7 @@ export const NoteImage = ({ media }: NoteImageProps) => {
         onError={handleFailure}
       />
 
-      <CreditLine caption={caption} sourceUrl={sourceUrl} onOpenSource={handleOpenSource} />
+      <MediaCreditLine media={media} />
     </View>
   );
 };

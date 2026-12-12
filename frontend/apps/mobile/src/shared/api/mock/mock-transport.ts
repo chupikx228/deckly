@@ -235,5 +235,20 @@ export const mockTransport: GenerationTransport = {
     );
   },
 
-  getHealth: () => Promise.resolve({ status: 'ok', version: 'mock' }),
+  getHealth: () =>
+    Promise.resolve({
+      status: 'ok',
+      version: 'mock',
+      capabilities: {
+        noteTypes: [
+          NOTE_TYPE.BASIC,
+          NOTE_TYPE.BASIC_REVERSED,
+          NOTE_TYPE.CLOZE,
+          NOTE_TYPE.IMAGE_OCCLUSION,
+        ],
+        sourceKinds: ['topic', 'document', 'article', 'recording'],
+        maxDocumentBytes: UPLOAD.MAX_BYTES,
+        maxRecordingBytes: UPLOAD.MAX_RECORDING_BYTES,
+      },
+    }),
 };

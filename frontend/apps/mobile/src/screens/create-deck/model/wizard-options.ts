@@ -27,11 +27,15 @@ export const CARD_COUNT_OPTIONS = [10, 20, 30, 50] as const;
 
 export type CardCountOption = (typeof CARD_COUNT_OPTIONS)[number];
 
-export const GENERATABLE_TYPES = [
+export const ALWAYS_GENERATABLE_TYPES = [
   NOTE_TYPE.BASIC,
   NOTE_TYPE.BASIC_REVERSED,
   NOTE_TYPE.CLOZE,
 ] as const;
+
+export const CAPABILITY_GATED_TYPES = [NOTE_TYPE.IMAGE_OCCLUSION] as const;
+
+export const GENERATABLE_TYPES = [...ALWAYS_GENERATABLE_TYPES, ...CAPABILITY_GATED_TYPES] as const;
 
 export type GeneratableType = (typeof GENERATABLE_TYPES)[number];
 
@@ -39,6 +43,7 @@ export const NOTE_TYPE_LABEL_KEY = {
   [NOTE_TYPE.BASIC]: 'noteType.basic',
   [NOTE_TYPE.BASIC_REVERSED]: 'noteType.basic_reversed',
   [NOTE_TYPE.CLOZE]: 'noteType.cloze',
+  [NOTE_TYPE.IMAGE_OCCLUSION]: 'noteType.image_occlusion',
 } as const satisfies Record<GeneratableType, string>;
 
 export const DIFFICULTY_OPTIONS = [

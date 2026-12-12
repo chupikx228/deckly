@@ -2,7 +2,7 @@ import { Image, type ImageLoadEventData } from 'expo-image';
 import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
-import type { DisplayMedia } from '@/entities/media';
+import { MediaCreditLine, type DisplayMedia } from '@/entities/media';
 import type { ImageOcclusionRegion } from '@/entities/note';
 import { Text } from '@/shared/ui';
 
@@ -84,25 +84,29 @@ export const OcclusionView = ({
   }
 
   return (
-    <View style={frameStyle} className="w-full overflow-hidden rounded-card">
-      <Image
-        source={media.uri}
-        style={FILL}
-        contentFit="fill"
-        cachePolicy="memory-disk"
-        accessible
-        accessibilityLabel={media.alt}
-        onLoad={handleLoad}
-        onError={handleFailure}
-      />
-
-      {hidden.map((region) => (
-        <RegionMask
-          key={region.ordinal}
-          region={region}
-          isAsked={region.ordinal === askedOrdinal}
+    <View className="w-full gap-1">
+      <View style={frameStyle} className="w-full overflow-hidden rounded-card">
+        <Image
+          source={media.uri}
+          style={FILL}
+          contentFit="fill"
+          cachePolicy="memory-disk"
+          accessible
+          accessibilityLabel={media.alt}
+          onLoad={handleLoad}
+          onError={handleFailure}
         />
-      ))}
+
+        {hidden.map((region) => (
+          <RegionMask
+            key={region.ordinal}
+            region={region}
+            isAsked={region.ordinal === askedOrdinal}
+          />
+        ))}
+      </View>
+
+      <MediaCreditLine media={media} />
     </View>
   );
 };

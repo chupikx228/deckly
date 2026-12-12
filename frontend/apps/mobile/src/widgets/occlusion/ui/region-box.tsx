@@ -3,6 +3,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import type { ImageOcclusionRegion } from '@/entities/note';
+import { Text } from '@/shared/ui';
 
 import { moveRegion, resizeRegion, type Size } from '../model/geometry';
 
@@ -98,10 +99,16 @@ export const RegionBox = ({ region, frame, isSelected, onSelect, onChange }: Reg
       <Animated.View
         style={boxStyle}
         className={[
-          'absolute rounded-sm border-2',
+          'absolute justify-end overflow-hidden rounded-sm border-2',
           isSelected ? 'border-primary bg-primary/70' : 'border-white/70 bg-occlusion/70',
         ].join(' ')}
       >
+        {region.label === undefined ? null : (
+          <Text variant="caption" numberOfLines={1} className="px-1 text-white">
+            {region.label}
+          </Text>
+        )}
+
         {isSelected ? (
           <GestureDetector gesture={resizeGesture}>
             <Animated.View style={handleStyle} className="absolute items-center justify-center">
