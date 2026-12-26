@@ -1,0 +1,108 @@
+{
+  "empty": {
+    "title": "What shall we learn?",
+    "subtitle": "Describe the topic in your own words. I will show the deck settings and start building only once you say so.",
+    "examplesLabel": "For example",
+    "examples": {
+      "roadSigns": "Road signs",
+      "spanish": "Spanish for a trip",
+      "englishWords": "1000 common English words",
+      "skullBones": "Bones of the skull"
+    },
+    "attachHint": "Got notes or an article? Tap “+” below and attach a PDF, a deck of slides, a link or a lecture recording."
+  },
+  "composer": {
+    "label": "Message",
+    "placeholder": "Topic or link",
+    "placeholderChange": "Anything to change?",
+    "attach": "Attach a document, link or recording",
+    "send": "Send",
+    "removeAttachment": "Remove attachment"
+  },
+  "header": {
+    "history": "Chat history",
+    "newChat": "New chat",
+    "newDeck": "New deck"
+  },
+  "attach": {
+    "close": "Close",
+    "article": {
+      "title": "Article link"
+    },
+    "uploading": "Uploading… {{percent}}%",
+    "reading": "Reading the page…",
+    "urlLabel": "Article link",
+    "urlPlaceholder": "https://…",
+    "urlConfirm": "Continue",
+    "urlRejected": "That doesn't look like an article or recording link",
+    "short": {
+      "document": "Document",
+      "article": "Link",
+      "recording": "Recording"
+    }
+  },
+  "plan": {
+    "intro": "Check the settings. I will build once you tap “Build”.",
+    "cardCount": "How many cards",
+    "noteTypes": "Types",
+    "difficulty": "Level",
+    "language": "Card language",
+    "images": "Images",
+    "build_one": "Build up to {{count}} card",
+    "build_other": "Build up to {{count}} cards"
+  },
+  "language": {
+    "title": "Card language",
+    "description": "The language the cards are written in. This is separate from the app language.",
+    "auto": "Follow the source",
+    "autoHint": "Matches the topic or the document you attached"
+  },
+  "build": {
+    "title": "Building the deck",
+    "progress": "{{percent}}%",
+    "backgroundNotice": "You can close the chat — building continues, and progress shows in the history.",
+    "stop": "Stop building",
+    "stopped": "Building stopped.",
+    "failed": "The deck could not be built.",
+    "readyTitle": "The deck is ready for review",
+    "review": "Review the cards",
+    "savedTitle": "Deck saved",
+    "openDeck": "Open the deck",
+    "retry": "Build again"
+  },
+  "attachment": {
+    "document": "Document",
+    "article": "Article",
+    "recording": "Recording"
+  },
+  "history": {
+    "title": "Chats",
+    "search": "Search chats",
+    "newChat": "New chat",
+    "empty": "Your chats will appear here",
+    "section": {
+      "current": "Now",
+      "today": "Today",
+      "thisWeek": "This week",
+      "earlier": "Earlier"
+    }
+  },
+  "status": {
+    "draft": "Draft",
+    "awaitingConfirmation": "Waiting for you",
+    "building": "Building",
+    "stopped": "Building stopped",
+    "ready_one": "Deck saved, {{count}} card",
+    "ready_other": "Deck saved, {{count}} cards",
+    "failed": "Building failed",
+    "awaitingReview": "Ready for review",
+    "buildingProgress": "Building, {{percent}}%"
+  },
+  "noteTypes": {
+    "title": "Card types",
+    "description": "What the deck is built from. Pick as many as you like.",
+    "previewLabel": "How a blank looks",
+    "previewQuestion": "People landed on the Moon in […]",
+    "previewAnswer": "1969"
+  }
+}
