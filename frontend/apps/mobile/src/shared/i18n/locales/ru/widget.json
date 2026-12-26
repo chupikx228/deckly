@@ -1,0 +1,15 @@
+{
+  "today": "Сегодня",
+  "toReview": "к повторению",
+  "already": "Уже {{count}}",
+  "study": "Учить",
+  "dueList": "К повторению",
+  "total": "{{count}} всего",
+  "allDone": "На сегодня всё",
+  "tomorrow_one": "Завтра ждёт {{count}} карточка",
+  "tomorrow_few": "Завтра ждут {{count}} карточки",
+  "tomorrow_many": "Завтра ждут {{count}} карточек",
+  "tomorrow_other": "Завтра ждут {{count}} карточки",
+  "building": "собирается",
+  "featuredDue": "{{count}} к повторению"
+}

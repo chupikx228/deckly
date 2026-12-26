@@ -1,0 +1,13 @@
+{
+  "today": "Today",
+  "toReview": "to review",
+  "already": "{{count}} done",
+  "study": "Study",
+  "dueList": "To review",
+  "total": "{{count}} in all",
+  "allDone": "Nothing left today",
+  "tomorrow_one": "{{count}} card waits tomorrow",
+  "tomorrow_other": "{{count}} cards wait tomorrow",
+  "building": "building",
+  "featuredDue": "{{count}} to review"
+}
