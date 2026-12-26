@@ -1,16 +1,24 @@
 {
   "stats": {
-    "title": "Your progress",
+    "title": "Progress",
+    "thisWeek": "This week",
+    "weekRatings": "How you answered this week",
     "streak_one": "{{count}} day streak",
     "streak_other": "{{count}} day streak",
-    "reviewedToday_one": "{{count}} review today",
-    "reviewedToday_other": "{{count}} reviews today",
-    "totalCards_one": "{{count}} card learned",
-    "totalCards_other": "{{count}} cards learned",
-    "retention": "Retention {{value}}"
+    "reviewedTodayLabel": "reviewed today",
+    "firstTryLabel": "first try",
+    "firstTryEmpty": "nothing answered yet",
+    "timeTodayLabel": "time today",
+    "minutesValue": "{{count}} min"
   },
   "settings": {
     "title": "Settings",
+    "sectionReview": "Reviewing",
+    "sectionAppearance": "Appearance and language",
+    "limitNote": "Once the limit is used up, the rest of the cards move to tomorrow.",
+    "localNote": "Decks, scheduling and statistics stay on this phone only. The internet is needed just to build a deck with AI.",
+    "decrease": "Less",
+    "increase": "More",
     "appearance": "Appearance",
     "theme": "Theme",
     "themeSystem": "System",
@@ -22,5 +30,24 @@
     "dailyNewLimit": "New cards per day",
     "dailyReviewLimit": "Reviews per day",
     "targetRetention": "Target retention"
+  },
+  "breakdown": {
+    "close": "Close",
+    "dayTotal": "{{cards}} cards · {{minutes}} min",
+    "weekTotal": "{{count}} this week",
+    "worstFirst": "Start with the deck on top",
+    "minutes": "{{count}} min",
+    "firstTryOf": "{{done}} of {{total}} on the first try",
+    "shareOf": "{{count}} of {{total}} reviews this week",
+    "missing_one": "{{count}} more in a deleted or archived deck",
+    "missing_other": "{{count}} more in deleted or archived decks",
+    "openDay": "What you reviewed: {{day}}",
+    "openGrade": "Which decks: {{grade}}",
+    "grade": {
+      "again": "Forgot",
+      "hard": "Found hard",
+      "good": "Answered well",
+      "easy": "Found easy"
+    }
   }
 }

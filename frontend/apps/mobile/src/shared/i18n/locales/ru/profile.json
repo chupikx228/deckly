@@ -1,22 +1,26 @@
 {
   "stats": {
-    "title": "Ваш прогресс",
+    "title": "Прогресс",
+    "thisWeek": "Эта неделя",
+    "weekRatings": "Как отвечали за неделю",
     "streak_one": "{{count}} день подряд",
     "streak_few": "{{count}} дня подряд",
     "streak_many": "{{count}} дней подряд",
     "streak_other": "{{count}} дня подряд",
-    "reviewedToday_one": "{{count}} повторение сегодня",
-    "reviewedToday_few": "{{count}} повторения сегодня",
-    "reviewedToday_many": "{{count}} повторений сегодня",
-    "reviewedToday_other": "{{count}} повторения сегодня",
-    "totalCards_one": "Выучена {{count}} карточка",
-    "totalCards_few": "Выучено {{count}} карточки",
-    "totalCards_many": "Выучено {{count}} карточек",
-    "totalCards_other": "Выучено {{count}} карточки",
-    "retention": "Удержание {{value}}"
+    "reviewedTodayLabel": "повторено сегодня",
+    "firstTryLabel": "с первого раза",
+    "firstTryEmpty": "сегодня без ответов",
+    "timeTodayLabel": "время сегодня",
+    "minutesValue": "{{count}} мин"
   },
   "settings": {
     "title": "Настройки",
+    "sectionReview": "Повторение",
+    "sectionAppearance": "Оформление и язык",
+    "limitNote": "Когда лимит исчерпан, остальные карточки перейдут на завтра.",
+    "localNote": "Колоды, расписание и статистика хранятся только на этом телефоне. Интернет нужен лишь при создании колоды с ИИ.",
+    "decrease": "Меньше",
+    "increase": "Больше",
     "appearance": "Внешний вид",
     "theme": "Тема",
     "themeSystem": "Как в системе",
@@ -28,5 +32,26 @@
     "dailyNewLimit": "Новых карточек в день",
     "dailyReviewLimit": "Повторений в день",
     "targetRetention": "Целевое удержание"
+  },
+  "breakdown": {
+    "close": "Закрыть",
+    "dayTotal": "{{cards}} карт. · {{minutes}} мин",
+    "weekTotal": "{{count}} за неделю",
+    "worstFirst": "Начните с верхней колоды",
+    "minutes": "{{count}} мин",
+    "firstTryOf": "{{done}} из {{total}} с первого раза",
+    "shareOf": "{{count}} из {{total}} повторений за неделю",
+    "missing_one": "Ещё {{count}} в удалённых или архивных колодах",
+    "missing_few": "Ещё {{count}} в удалённых или архивных колодах",
+    "missing_many": "Ещё {{count}} в удалённых или архивных колодах",
+    "missing_other": "Ещё {{count}} в удалённых или архивных колодах",
+    "openDay": "Что повторяли: {{day}}",
+    "openGrade": "Какие колоды: {{grade}}",
+    "grade": {
+      "again": "Забыли",
+      "hard": "Было трудно",
+      "good": "Ответили хорошо",
+      "easy": "Было легко"
+    }
   }
 }
