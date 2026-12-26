@@ -159,7 +159,7 @@ class GenerationRequestBody(BaseModel):
     document_id: CanonicalUuid | None = Field(alias="documentId", default=None)
     language: LanguageTag
     card_count: int = Field(alias="cardCount", ge=MIN_CARD_COUNT, le=MAX_CARD_COUNT, strict=True)
-    difficulty: Difficulty = Difficulty.INTERMEDIATE
+    difficulty: Difficulty | None = None
     note_types: tuple[NoteType, ...] = Field(alias="noteTypes", default=(NoteType.BASIC,), min_length=1)
     include_images: bool = Field(alias="includeImages", default=False, strict=True)
     instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS_LENGTH)
@@ -169,7 +169,7 @@ class GenerationRequestBody(BaseModel):
     def reject_nul_in_instructions(cls, value: str | None) -> str | None:
         return value if value is None else reject_nul(value)
 
-    @field_validator("topic", "document_id", "instructions", mode="before")
+    @field_validator("topic", "document_id", "difficulty", "instructions", mode="before")
     @classmethod
     def reject_explicit_null(cls, value: object) -> object:
         if value is None:

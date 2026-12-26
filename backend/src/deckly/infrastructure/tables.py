@@ -38,7 +38,7 @@ class GenerationJobRow(Base):
     document_id: Mapped[UUID | None] = mapped_column(ForeignKey("documents.document_id", ondelete="RESTRICT"))
     language: Mapped[str] = mapped_column(Text)
     card_count: Mapped[int]
-    difficulty: Mapped[str] = mapped_column(Text)
+    difficulty: Mapped[str | None] = mapped_column(Text, nullable=True)
     note_types: Mapped[list[str]] = mapped_column(ARRAY(Text))
     include_images: Mapped[bool]
     instructions: Mapped[str | None] = mapped_column(Text)

@@ -74,16 +74,16 @@ Request:
 }
 ```
 
-| Field           | Required | Notes                                                                   |
-| --------------- | -------- | ----------------------------------------------------------------------- |
-| `topic`         | one of   | 3–200 characters after trimming, at least 3 of them visible (see below) |
-| `documentId`    | one of   | A `documentId` from `POST /documents` by the same client (see below)    |
-| `language`      | yes      | BCP 47 tag. The language of the **cards**, not the interface.           |
-| `cardCount`     | yes      | 5–200. A target, not a guarantee; the response may return fewer.        |
-| `difficulty`    | no       | `beginner` \| `intermediate` \| `advanced`. Defaults to `intermediate`. |
-| `noteTypes`     | no       | Which types the generator may produce. Defaults to `["basic"]`.         |
-| `includeImages` | no       | Defaults to `false`. Images add significant latency and cost.           |
-| `instructions`  | no       | Free-form user steering, up to 500 characters.                          |
+| Field           | Required | Notes                                                                                            |
+| --------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `topic`         | one of   | 3–200 characters after trimming, at least 3 of them visible (see below)                          |
+| `documentId`    | one of   | A `documentId` from `POST /documents` by the same client (see below)                             |
+| `language`      | yes      | BCP 47 tag. The language of the **cards**, not the interface.                                    |
+| `cardCount`     | yes      | 5–200. A target, not a guarantee; the response may return fewer.                                 |
+| `difficulty`    | no       | `beginner` \| `intermediate` \| `advanced`. No default: left out, the depth follows the subject. |
+| `noteTypes`     | no       | Which types the generator may produce. Defaults to `["basic"]`.                                  |
+| `includeImages` | no       | Defaults to `false`. Images add significant latency and cost.                                    |
+| `instructions`  | no       | Free-form user steering, up to 500 characters.                                                   |
 
 **Exactly one of `topic` and `documentId`.** A request names what to generate from: a `topic`,
 researched on the web, or a `documentId`, a document the same `X-Client-Id` uploaded with

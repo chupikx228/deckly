@@ -113,7 +113,7 @@ def restore_request(row: GenerationJobRow) -> GenerationRequest:
             topic=row.topic,
             language=row.language,
             card_count=row.card_count,
-            difficulty=Difficulty(row.difficulty),
+            difficulty=None if row.difficulty is None else Difficulty(row.difficulty),
             note_types=tuple(NoteType(note_type) for note_type in row.note_types),
             include_images=row.include_images,
             instructions=row.instructions,
