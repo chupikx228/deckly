@@ -1,0 +1,17 @@
+appId: com.deckly.mobile
+name: A cold deep link is not a dead end
+tags:
+  - deeplink
+  - regression
+---
+- clearState
+- openLink: 'deckly://deck/00000000-0000-4000-8000-000000000000'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 90000
+
+- tapOn: 'Back'
+- extendedWaitUntil:
+    visible: 'No decks yet'
+    timeout: 15000
+- assertVisible: 'New deck by hand'

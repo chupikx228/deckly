@@ -1,0 +1,15 @@
+appId: com.deckly.mobile
+name: Every tab opens on a fresh install
+tags:
+  - smoke
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Decks'
+- assertVisible: 'No decks yet'
+
+- tapOn: 'Progress'
+- assertVisible: 'This week'
+
+- tapOn: 'Home'
+- assertVisible: 'What shall we learn?'

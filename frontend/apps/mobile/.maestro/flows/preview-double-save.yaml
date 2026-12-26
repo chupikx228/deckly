@@ -1,0 +1,30 @@
+appId: com.deckly.mobile
+name: Tapping Save deck twice saves one deck
+tags:
+  - generation
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-to-review.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- tapOn:
+    text: 'Save deck'
+    repeat: 3
+    delay: 60
+
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 30000
+
+- tapOn: 'Back'
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'Open deck .*Road signs.*'
+    timeout: 15000
+- assertNotVisible:
+    text: 'Open deck .*Road signs.*'
+    index: 1

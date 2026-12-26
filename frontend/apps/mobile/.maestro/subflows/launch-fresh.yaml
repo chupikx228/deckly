@@ -1,0 +1,7 @@
+appId: com.deckly.mobile
+---
+- clearState
+- launchApp
+- extendedWaitUntil:
+    visible: 'What shall we learn?'
+    timeout: 90000

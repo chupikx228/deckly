@@ -1,0 +1,44 @@
+appId: com.deckly.mobile
+name: A daily limit of zero leaves nothing due and locks Study
+tags:
+  - settings
+  - study
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-deck.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- assertVisible: '10 cards due · 10 cards'
+
+- tapOn: 'Back'
+- tapOn: 'Progress'
+- tapOn: 'Settings'
+- extendedWaitUntil:
+    visible: 'New cards per day'
+    timeout: 15000
+- assertVisible: '20'
+
+- tapOn:
+    text: 'Less'
+    index: 0
+    repeat: 4
+    delay: 150
+- assertVisible: '0'
+
+- tapOn: 'Back'
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'Open deck .*Road signs.*'
+    timeout: 15000
+- tapOn: 'Open deck .*Road signs.*'
+
+- extendedWaitUntil:
+    visible: 'Nothing due today · 10 cards'
+    timeout: 15000
+- assertVisible:
+    text: 'Study'
+    enabled: false

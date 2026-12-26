@@ -1,0 +1,39 @@
+appId: com.deckly.mobile
+name: A hand-crafted deck link lands on a defined state
+tags:
+  - deeplink
+  - hostile
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- openLink: 'deckly://deck/00000000-0000-4000-8000-000000000000'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 15000
+- assertVisible: 'It may have been deleted.'
+
+- openLink: 'deckly://deck/%3Cscript%3Ealert(1)%3C%2Fscript%3E'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 15000
+
+- openLink: 'deckly://deck/..%2F..%2Fsettings'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 15000
+- assertNotVisible: 'Interface language'
+
+- openLink: 'deckly://deck/0%27%7C%7C%271'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 15000
+
+- openLink: 'deckly://deck/null'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 15000
+
+- openLink: 'deckly://deck/-1'
+- extendedWaitUntil:
+    visible: 'Deck not found'
+    timeout: 15000

@@ -1,0 +1,34 @@
+appId: com.deckly.mobile
+name: Blanks are counted and gaps are refused
+tags:
+  - decks
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/manual-deck.yaml
+
+- tapOn: 'Add a card'
+- extendedWaitUntil:
+    visible: 'New card'
+    timeout: 10000
+
+- tapOn: 'Card type: .*'
+- extendedWaitUntil:
+    visible: 'Fill in the blank, .*'
+    timeout: 10000
+- tapOn: 'Fill in the blank, .*'
+- extendedWaitUntil:
+    visible: 'Humans landed on the moon in .*'
+    timeout: 10000
+
+- tapOn: 'Humans landed on the moon in .*'
+- inputText: 'The capital of {{c1::France}} is {{c2::Paris}}'
+- assertVisible: 'Makes 2 cards'
+
+- eraseText: 45
+- inputText: 'The capital of France is {{c2::Paris}}'
+- assertVisible: 'Add at least one blank, numbered from 1 with no gaps.'
+
+- eraseText: 40
+- inputText: 'The capital of France is Paris'
+- assertVisible: 'Add at least one blank, numbered from 1 with no gaps.'

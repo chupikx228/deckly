@@ -1,0 +1,29 @@
+appId: com.deckly.mobile
+name: Removing a staged link leaves no chat behind
+tags:
+  - chat
+  - attachment
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Attach a document, link or recording'
+- extendedWaitUntil:
+    visible: 'Link'
+    timeout: 10000
+- tapOn: 'Link'
+- extendedWaitUntil:
+    visible: 'Article link'
+    timeout: 10000
+- tapOn: 'Article link'
+- inputText: 'https://en.wikipedia.org/wiki/Traffic_sign'
+- tapOn: 'Continue'
+
+- extendedWaitUntil:
+    visible: 'Remove attachment'
+    timeout: 20000
+- tapOn: 'Remove attachment'
+
+- extendedWaitUntil:
+    notVisible: 'Remove attachment'
+    timeout: 10000
+- assertVisible: 'What shall we learn?'

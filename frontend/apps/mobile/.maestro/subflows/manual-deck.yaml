@@ -1,0 +1,16 @@
+appId: com.deckly.mobile
+---
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'New deck by hand'
+    timeout: 15000
+- tapOn: 'New deck by hand'
+- extendedWaitUntil:
+    visible: 'Irregular verbs'
+    timeout: 10000
+- tapOn: 'Irregular verbs'
+- inputText: 'Kanji N5'
+- tapOn: 'Create deck'
+- extendedWaitUntil:
+    visible: 'This deck is empty'
+    timeout: 15000

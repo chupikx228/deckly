@@ -1,0 +1,33 @@
+appId: com.deckly.mobile
+name: A saved deck can be studied to the end
+tags:
+  - study
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-deck.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- tapOn: 'Study'
+- extendedWaitUntil:
+    visible: 'Show answer'
+    timeout: 20000
+
+- repeat:
+    while:
+      visible: 'Show answer'
+    commands:
+      - tapOn: 'Show answer'
+      - tapOn: 'Good, .*'
+
+- extendedWaitUntil:
+    visible: '1 day streak'
+    timeout: 20000
+- tapOn: 'Continue'
+
+- extendedWaitUntil:
+    visible: 'Deck complete'
+    timeout: 20000
+- assertVisible: 'Back to deck'

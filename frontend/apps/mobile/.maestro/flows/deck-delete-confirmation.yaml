@@ -1,0 +1,34 @@
+appId: com.deckly.mobile
+name: Deleting a deck asks first and cancelling changes nothing
+tags:
+  - decks
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-deck.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- tapOn: 'Delete deck'
+- extendedWaitUntil:
+    visible: 'Delete this deck?'
+    timeout: 10000
+- assertVisible: 'Every card in it and its whole review history will be deleted. This cannot be undone.'
+- tapOn: 'Cancel'
+
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 10000
+
+- tapOn: 'Delete deck'
+- extendedWaitUntil:
+    visible: 'Delete this deck?'
+    timeout: 10000
+- tapOn: 'Delete'
+
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'No decks yet'
+    timeout: 15000

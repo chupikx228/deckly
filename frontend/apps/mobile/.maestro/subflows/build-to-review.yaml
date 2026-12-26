@@ -1,0 +1,19 @@
+appId: com.deckly.mobile
+---
+- tapOn: 'Message'
+- inputText: ${TOPIC}
+- hideKeyboard
+- tapOn: 'Send'
+- extendedWaitUntil:
+    visible: 'Check the settings.*'
+    timeout: 15000
+- tapOn: '${CARD_COUNT}, ${CARD_COUNT}'
+- tapOn:
+    text: 'Build .* cards'
+- extendedWaitUntil:
+    visible: 'The deck is ready for review'
+    timeout: 60000
+- tapOn: 'Review the cards'
+- extendedWaitUntil:
+    visible: 'Review before saving'
+    timeout: 30000

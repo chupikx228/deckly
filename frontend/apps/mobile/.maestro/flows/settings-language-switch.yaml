@@ -1,0 +1,40 @@
+appId: com.deckly.mobile
+name: The interface language switches everywhere and survives a restart
+tags:
+  - settings
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Progress'
+- tapOn: 'Settings'
+- extendedWaitUntil:
+    visible: 'Interface language: .*'
+    timeout: 15000
+- tapOn: 'Interface language: .*'
+
+- extendedWaitUntil:
+    visible: 'Русский'
+    timeout: 10000
+- tapOn: 'Русский'
+
+- extendedWaitUntil:
+    visible: 'Язык интерфейса: .*'
+    timeout: 10000
+
+- tapOn: 'Назад'
+- extendedWaitUntil:
+    visible: 'Прогресс'
+    timeout: 10000
+
+- tapOn: 'Колоды'
+- assertVisible: 'Колод пока нет'
+
+- tapOn: 'Главная'
+- assertVisible: 'Что будем учить?'
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'Что будем учить?'
+    timeout: 90000
