@@ -4,8 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { generationApi, isRetryableError } from '@/shared/api';
 import { GENERATION, queryKeys } from '@/shared/config';
 
-export const useGenerationJob = (jobId: string) =>
+export const useGenerationJob = (jobId: string, enabled = true) =>
   useQuery({
+    enabled: enabled && jobId.length > 0,
     queryKey: queryKeys.generation.job(jobId),
     queryFn: () => generationApi.getGeneration(jobId),
     refetchInterval: (query) => {

@@ -9,6 +9,7 @@ export {
   getRequestErrorTitleKey,
   isFailureWorthReporting,
   isGenerationTimedOut,
+  toProgressPercent,
   type ErrorMessageKey,
   type ErrorTitleKey,
 } from './model/generation';

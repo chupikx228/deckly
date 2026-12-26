@@ -1,33 +1,4 @@
 {
-  "wizard": {
-    "title": "Что хотите выучить?",
-    "topicPlaceholder": "Знаки ПДД, неправильные глаголы, цикл Кребса…",
-    "cardCount": "Количество карточек",
-    "difficulty": "Уровень",
-    "contentLanguage": "Язык карточек",
-    "noteTypes": "Типы карточек",
-    "includeImages": "Добавлять картинки",
-    "media": "Иллюстрации",
-    "instructionsPlaceholder": "На чём сделать акцент?",
-    "submit": "Сгенерировать",
-    "instructionsLabel": "Дополнительные указания",
-    "sourceTopic": "Тема",
-    "sourceDocument": "Документ",
-    "chooseFile": "Выбрать PDF или слайды",
-    "replaceFile": "Выбрать другой файл",
-    "uploading": "Загрузка… {{percent}}%",
-    "sourceArticle": "Ссылка",
-    "urlPlaceholder": "https://ru.wikipedia.org/wiki/...",
-    "sourceRecording": "Запись",
-    "chooseRecording": "Выбрать аудио или видео",
-    "replaceRecording": "Выбрать другую запись",
-    "urlHint": "Статья, страница вики или видео с YouTube."
-  },
-  "difficulty": {
-    "beginner": "Начальный",
-    "intermediate": "Средний",
-    "advanced": "Продвинутый"
-  },
   "noteType": {
     "basic": "Вопрос и ответ",
     "basic_reversed": "В обе стороны",

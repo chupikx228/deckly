@@ -1,33 +1,4 @@
 {
-  "wizard": {
-    "title": "What do you want to learn?",
-    "topicPlaceholder": "Road signs, irregular verbs, Krebs cycle…",
-    "cardCount": "Number of cards",
-    "difficulty": "Level",
-    "contentLanguage": "Card language",
-    "noteTypes": "Card types",
-    "includeImages": "Include images",
-    "media": "Illustrations",
-    "instructionsPlaceholder": "Anything specific to focus on?",
-    "submit": "Generate",
-    "instructionsLabel": "Extra instructions",
-    "sourceTopic": "Topic",
-    "sourceDocument": "Document",
-    "chooseFile": "Choose a PDF or slides",
-    "replaceFile": "Choose another file",
-    "uploading": "Uploading… {{percent}}%",
-    "sourceArticle": "Link",
-    "urlPlaceholder": "https://en.wikipedia.org/wiki/...",
-    "sourceRecording": "Recording",
-    "chooseRecording": "Choose audio or video",
-    "replaceRecording": "Choose another recording",
-    "urlHint": "An article, a wiki page, or a YouTube video."
-  },
-  "difficulty": {
-    "beginner": "Beginner",
-    "intermediate": "Intermediate",
-    "advanced": "Advanced"
-  },
   "noteType": {
     "basic": "Question and answer",
     "basic_reversed": "Both directions",

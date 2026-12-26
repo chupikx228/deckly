@@ -114,3 +114,7 @@ export const getRequestErrorTitleKey = (error: ErrorDescriptor): ErrorTitleKey =
 
   return ERROR_TITLE_KEY.GENERIC;
 };
+
+const PERCENT_BASE = 100;
+
+export const toProgressPercent = (progress: number): number => Math.round(progress * PERCENT_BASE);
