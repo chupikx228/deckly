@@ -72,6 +72,7 @@ from deckly.infrastructure.resilience import (
 from deckly.infrastructure.result_cache import RedisResultCache, ResultCacheLimits
 from deckly.infrastructure.search.client import SearchEndpoint
 from deckly.infrastructure.search.parser import CleaningSourceParser
+from deckly.infrastructure.search.planner import LlmQueryPlanner, PlannedQueryRetriever
 from deckly.infrastructure.search.retriever import WebSourceRetriever
 from deckly.infrastructure.search.tavily_client import TavilySearchClient
 from deckly.infrastructure.storage.client import StorageClient, StorageEndpoint
@@ -682,7 +683,7 @@ async def wire_generation(ctx: WorkerContext, parser: DocumentParser, cache_redi
     ctx[RUN_GENERATION_KEY] = RunGeneration(
         store=store,
         cache=build_result_cache(cache_redis, settings, observability.metrics),
-        retriever=retriever,
+        retriever=PlannedQueryRetriever(inner=retriever, planner=LlmQueryPlanner(llm=llm)),
         parser=CleaningSourceParser(max_characters=settings.providers.search_max_source_characters),
         documents=documents,
         generator=LlmCardGenerator(
