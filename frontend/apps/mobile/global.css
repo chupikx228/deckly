@@ -14,6 +14,11 @@
     --color-primary-soft: 239 237 254;
     --color-primary-foreground: 255 255 255;
     --color-accent: 255 138 76;
+    --color-accent-soft: 255 241 232;
+    --color-accent-strong: 194 65 12;
+    --color-neutral: 243 243 243;
+    --color-neutral-tile: 240 241 243;
+    --color-success-soft: 232 247 238;
     --color-success: 22 163 74;
     --color-warning: 217 119 6;
     --color-danger: 220 38 38;
@@ -32,9 +37,14 @@
     --color-foreground: 240 241 245;
     --color-muted: 147 154 170;
     --color-primary: 138 132 255;
-    --color-primary-soft: 38 36 66;
+    --color-primary-soft: 29 28 51;
     --color-primary-foreground: 14 15 20;
-    --color-accent: 255 158 106;
+    --color-accent: 255 138 76;
+    --color-accent-soft: 59 42 38;
+    --color-accent-strong: 255 138 76;
+    --color-neutral: 38 40 47;
+    --color-neutral-tile: 36 38 44;
+    --color-success-soft: 29 52 45;
     --color-success: 74 222 128;
     --color-warning: 251 191 36;
     --color-danger: 248 113 113;

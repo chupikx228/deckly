@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { PressableScale } from './pressable-scale';
 
@@ -9,15 +9,11 @@ export interface CardProps {
   className?: string | undefined;
 }
 
-const BASE_CLASS = 'rounded-card bg-surface p-5';
+const BASE_CLASS = 'rounded-card border border-border bg-surface p-4';
 
 export const Card = ({ children, onPress, className }: CardProps) => {
   if (onPress === undefined) {
-    return (
-      <View className={[BASE_CLASS, className ?? ''].join(' ')} style={styles.shadow}>
-        {children}
-      </View>
-    );
+    return <View className={[BASE_CLASS, className ?? ''].join(' ')}>{children}</View>;
   }
 
   return (
@@ -25,19 +21,8 @@ export const Card = ({ children, onPress, className }: CardProps) => {
       accessibilityRole="button"
       onPress={onPress}
       className={[BASE_CLASS, className ?? ''].join(' ')}
-      style={styles.shadow}
     >
       {children}
     </PressableScale>
   );
 };
-
-const styles = StyleSheet.create({
-  shadow: {
-    shadowColor: '#0B0D12',
-    shadowOpacity: 0.05,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
-  },
-});

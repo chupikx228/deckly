@@ -4,12 +4,14 @@ import Animated, {
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
+import { MOTION } from '@/shared/config';
+
 const PRESSED_SCALE = 0.97;
 const PRESSED_OPACITY = 0.9;
-const PRESS_DURATION_MS = 120;
 
 export interface PressableScaleProps extends Omit<PressableProps, 'children' | 'style'> {
   children: ReactNode;
@@ -39,14 +41,14 @@ export const PressableScale = ({
       className={containerClassName}
       onPressIn={(event) => {
         active.value = withTiming(1, {
-          duration: PRESS_DURATION_MS,
+          duration: MOTION.PRESS_IN_MS,
           reduceMotion: ReduceMotion.System,
         });
         onPressIn?.(event);
       }}
       onPressOut={(event) => {
-        active.value = withTiming(0, {
-          duration: PRESS_DURATION_MS,
+        active.value = withSpring(0, {
+          ...MOTION.PRESS_RELEASE,
           reduceMotion: ReduceMotion.System,
         });
         onPressOut?.(event);

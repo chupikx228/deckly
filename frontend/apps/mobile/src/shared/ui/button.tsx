@@ -7,6 +7,8 @@ const VARIANT_CLASS = {
   primary: 'bg-primary',
   secondary: 'bg-primary-soft',
   ghost: 'bg-transparent',
+  neutral: 'bg-neutral',
+  onAccent: 'bg-surface',
   danger: 'bg-danger',
 } as const;
 
@@ -14,6 +16,8 @@ const LABEL_CLASS = {
   primary: 'text-primary-foreground',
   secondary: 'text-primary',
   ghost: 'text-primary',
+  neutral: 'text-foreground',
+  onAccent: 'text-accent-strong',
   danger: 'text-primary-foreground',
 } as const;
 
@@ -21,6 +25,7 @@ const SIZE_CLASS = {
   large: 'h-14 rounded-full px-6',
   medium: 'h-12 rounded-full px-5',
   small: 'h-10 rounded-full px-4',
+  pill: 'h-[44px] rounded-[22px] px-[18px]',
 } as const;
 
 const DISABLED_CLASS = 'bg-border';
