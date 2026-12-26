@@ -19,6 +19,7 @@ export const reviews = sqliteTable(
     lastElapsedDays: real('last_elapsed_days').notNull(),
     scheduledDays: real('scheduled_days').notNull(),
     reviewedAt: integer('reviewed_at').notNull(),
+    dayKey: text('day_key').notNull().default(''),
     durationMs: integer('duration_ms').notNull(),
   },
   (table) => [

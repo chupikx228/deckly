@@ -1,0 +1,1 @@
+ALTER TABLE `reviews` ADD `day_key` text DEFAULT '' NOT NULL;

@@ -1,0 +1,1 @@
+UPDATE `reviews` SET `day_key` = date((`reviewed_at` / 1000) - 14400, 'unixepoch', 'localtime') WHERE `day_key` = '';
