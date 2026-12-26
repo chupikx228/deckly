@@ -317,11 +317,13 @@ paths:
         generation from it cites web sources with that address. The link must be http or https
         on the standard port, name a public domain (IP addresses, credentials and local names such
         as localhost or .internal are 422 UNSUPPORTED_ARTICLE_URL before anything is fetched or
-        counted), and only visible ASCII (an internationalised domain is sent in its xn-- form);
-        an http link is fetched over https. The server refuses to connect to private, loopback,
-        link-local, cloud metadata and other non-public addresses, on the first request and on
-        every redirect; such a page, one whose name does not resolve, one that answers 4xx, and
-        one that redirects to plain http, an address or more than five times are all 422
+        counted), and hold no spaces or control characters; raw Unicode is encoded as a
+        browser does it (the domain to its xn-- form, the path and query percent-encoded),
+        and sourceUrl is the encoded form; an http link is fetched over https. The server
+        refuses to connect to private, loopback, link-local, cloud metadata and other
+        non-public addresses, on the first request and on every redirect; such a page, one
+        whose name does not resolve, one that answers 4xx, and one that redirects to plain
+        http, an address or more than five times are all 422
         ARTICLE_UNAVAILABLE, with the same message whichever applied. The site's robots.txt is
         honoured for the product token Deckly; a page it disallows is 422
         ARTICLE_BLOCKED_BY_ROBOTS. A response that is not HTML (a PDF, an image) is 415

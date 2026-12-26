@@ -124,6 +124,17 @@ def test_page_is_201_with_a_text_document_that_names_its_source_and_reads_back(w
     assert other.status_code == HTTPStatus.NOT_FOUND
 
 
+def test_raw_unicode_link_asks_for_the_same_page_as_its_encoded_form(wired: Wired) -> None:
+    encoded = "https://ru.wikipedia.org/wiki/%D0%9F%D0%B0%D0%BC%D1%8F%D1%82%D1%8C"
+
+    responses = [
+        post(wired.client, {"url": url}) for url in ("https://ru.wikipedia.org/wiki/Память", encoded)
+    ]
+
+    assert [response.status_code for response in responses] == [HTTPStatus.CREATED, HTTPStatus.CREATED]
+    assert [article.url for article in wired.fetcher.fetched] == [encoded, encoded]
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -136,6 +147,8 @@ def test_page_is_201_with_a_text_document_that_names_its_source_and_reads_back(w
         "file:///etc/passwd",
         "https://user:secret@example.com/",
         "https://example.com:8080/",
+        "https://\uff11\uff16\uff19.254.169.254/latest/meta-data/",
+        "https://evil.com\uff0f.example.com/",
     ],
 )
 def test_unsupported_link_is_422_before_anything_is_fetched_or_counted(wired: Wired, url: str) -> None:

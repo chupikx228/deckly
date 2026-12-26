@@ -515,13 +515,15 @@ and `sourceUrl`; the reply's `documentId` is used exactly like an uploaded docum
 }
 ```
 
-- **Which links.** `http` or `https`, on the standard port, naming a public domain, in visible
-  ASCII (an internationalised domain is sent in its `xn--` form, a non-ASCII path percent-encoded,
-  as a browser's `URL.href` gives them). IP addresses, credentials, other ports, other schemes and
-  local names (`localhost`, `.local`, `.internal`, `.home.arpa`, `.test`, single-label names and the
-  like) are `422 UNSUPPORTED_ARTICLE_URL`, decided before anything is fetched or counted. The
-  fragment is dropped. An `http` link is fetched over `https`; a site that does not answer over
-  `https` is `422 ARTICLE_UNAVAILABLE`.
+- **Which links.** `http` or `https`, on the standard port, naming a public domain. Raw Unicode is
+  accepted and encoded the way a browser does it: an internationalised domain to its `xn--` form,
+  a path or query percent-encoded as UTF-8, existing escapes left alone. `sourceUrl` is the
+  encoded form, and the length limit applies to it too. Spaces and control characters inside the
+  link, invalid internationalised domains, IP addresses, credentials, other ports, other schemes
+  and local names (`localhost`, `.local`, `.internal`, `.home.arpa`, `.test`, single-label names
+  and the like) are `422 UNSUPPORTED_ARTICLE_URL`, decided before anything is fetched or counted.
+  The fragment is dropped. An `http` link is fetched over `https`; a site that does not answer
+  over `https` is `422 ARTICLE_UNAVAILABLE`.
 - **Body.** JSON with exactly one field, `url` (1–2048 characters). Anything else is
   `400 VALIDATION_FAILED`.
 - **Unreachable pages.** The server never connects to a private, loopback, link-local, cloud

@@ -1,3 +1,4 @@
+import idna
 import pytest
 
 from deckly.domain.article_url import (
@@ -5,6 +6,7 @@ from deckly.domain.article_url import (
     MAX_HOST_LENGTH,
     ArticleUrl,
     is_public_host_name,
+    normalise_url,
     parse_article_url,
     parse_redirect_url,
 )
@@ -96,8 +98,6 @@ def test_origin_is_the_https_host_without_the_path() -> None:
         "https://example.com../",
         "https://example.c/",
         "https://example.123/",
-        "https://пример.рф/",
-        "https://example.com/путь",
         "https://example.com/a b",
         "https://example.com/\x00",
         "https://example.com\t/",
@@ -109,6 +109,158 @@ def test_origin_is_the_https_host_without_the_path() -> None:
 def test_link_that_is_not_a_public_web_page_is_refused_before_anything_is_fetched(raw: str) -> None:
     with pytest.raises(UnsupportedArticleUrlError):
         parse_article_url(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "url"),
+    [
+        ("https://example.com/путь", "https://example.com/%D0%BF%D1%83%D1%82%D1%8C"),
+        ("https://example.com/%D0%BF\u0443ть", "https://example.com/%D0%BF%D1%83%D1%82%D1%8C"),
+        ("https://example.com/é/%2f%2F", "https://example.com/%C3%A9/%2f%2F"),
+        ("https://example.com/a?q=é&b=%C3%A9#ф", "https://example.com/a?q=%C3%A9&b=%C3%A9"),
+        ("https://example.com/100%_é", "https://example.com/100%_%C3%A9"),
+        ("https://example.com/%é", "https://example.com/%%C3%A9"),
+        ("https://example.com/%zzé", "https://example.com/%zz%C3%A9"),
+        (
+            "https://example.com/\uff41\uff0f\uff0e\uff0e",
+            "https://example.com/%EF%BD%81%EF%BC%8F%EF%BC%8E%EF%BC%8E",
+        ),
+        ("https://example.com/и\u0306", "https://example.com/%D0%B8%CC%86"),
+        (
+            "https://example.com/می\u200cخو\u0627\u0647م",
+            "https://example.com/%D9%85%DB%8C%E2%80%8C%D8%AE%D9%88%D8%A7%D9%87%D9%85",
+        ),
+        ("https://example.com/a\u202eb", "https://example.com/a%E2%80%AEb"),
+        ("https://example.com/😀", "https://example.com/%F0%9F%98%80"),
+        ("\u00a0https://example.com/é\u2028", "https://example.com/%C3%A9"),
+        ("https://пример.рф/", "https://xn--e1afmkfd.xn--p1ai/"),
+        ("http://ПРИМЕР.РФ.:80/x", "https://xn--e1afmkfd.xn--p1ai/x"),
+        ("https://пример。рф/", "https://xn--e1afmkfd.xn--p1ai/"),
+        ("https://faß.de/", "https://xn--fa-hia.de/"),
+        ("https://\uff45xample.com/", "https://example.com/"),
+        ("https://xn--e1afmkfd.рф/", "https://xn--e1afmkfd.xn--p1ai/"),
+    ],
+)
+def test_link_with_raw_unicode_is_read_the_way_a_browser_reads_it(raw: str, url: str) -> None:
+    parsed = parse_article_url(raw)
+
+    assert parsed.url == url
+    assert parse_article_url(url).url == url
+
+
+@pytest.mark.parametrize(
+    "url", ["https://example.com/100%", "https://example.com/%zz", "https://example.com/a\\b"]
+)
+def test_ascii_link_is_never_rewritten(url: str) -> None:
+    assert normalise_url(url) == url
+    assert parse_article_url(url).url == url
+
+
+@pytest.mark.parametrize(
+    ("raw", "url"),
+    [
+        ("https://\u0440\u0430ypal.com/", "https://xn--ypal-43d9g.com/"),
+        ("https://\u0430\u0440\u0440\u04cf\u0435.com/", "https://xn--80ak6aa92e.com/"),
+    ],
+)
+def test_lookalike_host_is_kept_in_the_form_that_shows_it_is_not_the_original(raw: str, url: str) -> None:
+    assert parse_article_url(raw).url == url
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://\uff11\uff12\uff17.0.0.1/",
+        "https://①②⑦.0.0.1/",
+        "https://\uff11\uff16\uff19。254。169。254/",
+        "https://ⓛocalhost/",
+        "https://printer.\uff4cocal/",
+        "https://пример.internal/",
+        "https://пример/",
+        "https://evil.com\uff0f.example.com/",
+        "https://evil.com\uff3c.example.com/",
+        "https://evil.com\uff1f.example.com/",
+        "https://evil.com\uff03.example.com/",
+        "https://evil.com\uff20example.com/",
+        "https://example.com\uff1a443/",
+        "https://a℀b.com/",
+        "https://юзер@example.com/",
+        "https://user@пример.рф/",
+        "https://пример.рф:8443/",
+        "https://пример.рф:\uff14\uff14\uff13/",
+        "https://пример.рф\\@evil.com/",
+        "https://example.com\\.evil.com/путь",
+        "https://пример.рф%2Eevil.com/",
+        "https://при_мер.рф/",
+        "https://-пример.рф/",
+        "https://при..рф/",
+        "https://пример.рф../",
+        "https://xn--фыв.com/",
+        "https://xn--a.пример.com/",
+        "https://\u0301a.com/",
+        "https://при\u200dм\u0435\u0440.рф/",
+        "https://при\u202eм\u0435\u0440.рф/",
+        "https://😀.com/",
+        f"https://{'ф' * 64}.com/",
+        "https://example.com/путь b",
+        "https://example.com/путь\x00",
+        "https://example.com/пу\tть",
+        "https://example.com/пу\nть",
+        "https://example.com/a\u0085b",
+        "https://example.com/a\u00a0b",
+        "https://example.com/a\u2028b",
+        "https://example.com/a\u3000b",
+        "https://example.com/\ud800",
+        "ftp://example.com/путь",
+        "\uff48ttps://example.com/",
+        "example.com/путь",
+        "/путь",
+    ],
+)
+def test_raw_unicode_does_not_open_a_way_around_any_refusal(raw: str) -> None:
+    with pytest.raises(UnsupportedArticleUrlError):
+        parse_article_url(raw)
+
+
+@pytest.mark.parametrize(
+    "encoded", [b"evil.com/.example.com", b"evil.com#.example.com", b"evil.com?.example.com"]
+)
+def test_delimiter_left_in_an_encoded_host_cannot_move_the_end_of_the_host(
+    monkeypatch: pytest.MonkeyPatch, encoded: bytes
+) -> None:
+    def leaky_encode(host: str, *, uts46: bool, std3_rules: bool) -> bytes:
+        del host, uts46, std3_rules
+        return encoded
+
+    monkeypatch.setattr(idna, "encode", leaky_encode)
+
+    with pytest.raises(UnsupportedArticleUrlError, match="public domain name"):
+        parse_article_url("https://пример.рф/")
+
+
+def test_length_limit_applies_to_the_encoded_link_with_its_fragment() -> None:
+    prefix = "https://example.com/#"
+    fitting = (MAX_ARTICLE_URL_LENGTH - len(prefix)) // len("%D1%84")
+
+    assert parse_article_url(prefix + "ф" * fitting).url == "https://example.com/"
+    with pytest.raises(UnsupportedArticleUrlError, match=str(MAX_ARTICLE_URL_LENGTH)):
+        parse_article_url(prefix + "ф" * (fitting + 1))
+
+
+def test_length_limit_applies_to_the_link_as_typed_even_when_encoding_shortens_it() -> None:
+    ignored = "\u00ad" * 200
+    typed = f"https://при{ignored}мер.рф/"
+    padding = MAX_ARTICLE_URL_LENGTH - len(typed)
+
+    assert parse_article_url(typed + "a" * padding).host == "xn--e1afmkfd.xn--p1ai"
+    with pytest.raises(UnsupportedArticleUrlError, match=str(MAX_ARTICLE_URL_LENGTH)):
+        parse_article_url(typed + "a" * (padding + 1))
+
+
+@pytest.mark.parametrize("raw", ["https://пример.рф/next", "https://example.com/путь"])
+def test_redirect_target_is_not_normalised_like_a_typed_link(raw: str) -> None:
+    with pytest.raises(UnsupportedArticleUrlError):
+        parse_redirect_url(raw)
 
 
 def test_refusal_is_an_invalid_document_so_nothing_is_counted_or_stored() -> None:
