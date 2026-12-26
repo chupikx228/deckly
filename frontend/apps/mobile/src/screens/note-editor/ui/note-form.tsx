@@ -14,16 +14,17 @@ import {
   type CardFaces,
   type TextCardFaces,
 } from '@/entities/note';
-import { NOTE_TYPE } from '@/shared/config';
-import { BackHeader, Button, Card, OptionList, Screen, Text, TextField } from '@/shared/ui';
+import { NOTE_TYPE, NOTE_TYPE_HINT_KEY } from '@/shared/config';
+import { BackHeader, Button, Screen, Text, TextField } from '@/shared/ui';
 
 import {
   EDITABLE_NOTE_TYPES,
-  NOTE_TYPE_HINT_KEY,
   NOTE_TYPE_LABEL_KEY,
   type EditableNoteType,
   type NoteFormValues,
 } from '../model/note-form-values';
+import { CardPreview } from './card-preview';
+import { NoteTypeRow } from './note-type-row';
 
 export interface NoteFormProps {
   initialValues: NoteFormValues;
@@ -33,8 +34,39 @@ export interface NoteFormProps {
   onBack: () => void;
 }
 
-const toTextPreview = (faces: CardFaces): TextCardFaces | null =>
-  faces.kind === CARD_FACE_KIND.TEXT ? faces : null;
+const SECTION_GAP = 20;
+const FIELD_GAP = 8;
+const FIELD_PADDING = 14;
+const QUESTION_HEIGHT = 76;
+const ANSWER_HEIGHT = 52;
+
+const multilineStyle = (fontSize: number, lineHeight: number, minHeight: number) => ({
+  fontSize,
+  lineHeight,
+  minHeight,
+  paddingTop: FIELD_PADDING - (lineHeight - fontSize),
+});
+
+const QUESTION_FIELD = multilineStyle(17, 24, QUESTION_HEIGHT);
+const EXTRA_FIELD = multilineStyle(16, 22, QUESTION_HEIGHT);
+const ANSWER_FIELD = { fontSize: 17, minHeight: ANSWER_HEIGHT } as const;
+
+const toTextPreview = (faces: CardFaces): TextCardFaces | null => {
+  if (faces.kind === CARD_FACE_KIND.TEXT) {
+    return faces;
+  }
+
+  if (faces.kind === CARD_FACE_KIND.TYPE_IN) {
+    return {
+      kind: CARD_FACE_KIND.TEXT,
+      question: faces.question,
+      answer: faces.answer,
+      hint: faces.hint,
+    };
+  }
+
+  return null;
+};
 
 export const NoteForm = ({ initialValues, isNew, onSave, onDelete, onBack }: NoteFormProps) => {
   const { t } = useTranslation('deck');
@@ -50,7 +82,7 @@ export const NoteForm = ({ initialValues, isNew, onSave, onDelete, onBack }: Not
   const isCloze = noteType === NOTE_TYPE.CLOZE;
 
   const fields = useMemo(
-    () => (isCloze ? { text, extra } : { front, back }),
+    () => (isCloze ? { text, extra } : { front, back, extra }),
     [back, extra, front, isCloze, text],
   );
 
@@ -88,8 +120,24 @@ export const NoteForm = ({ initialValues, isNew, onSave, onDelete, onBack }: Not
   return (
     <Screen
       scrollable
+      headerFade
       edges={['top', 'bottom']}
-      header={<BackHeader onBack={onBack} accessibilityLabel={tCommon('actions.back')} />}
+      header={
+        <BackHeader
+          onBack={onBack}
+          accessibilityLabel={tCommon('actions.back')}
+          title={isNew ? t('note.newTitle') : t('note.editTitle')}
+          action={
+            <Button
+              label={tCommon('actions.save')}
+              size="pill"
+              fullWidth={false}
+              disabled={!canSave}
+              onPress={handleSave}
+            />
+          }
+        />
+      }
       footer={
         <View className="gap-2">
           {canSave ? (
@@ -98,76 +146,76 @@ export const NoteForm = ({ initialValues, isNew, onSave, onDelete, onBack }: Not
             </Text>
           ) : null}
 
-          <Button label={tCommon('actions.save')} disabled={!canSave} onPress={handleSave} />
-
           {isNew ? null : (
             <Button label={t('actions.deleteNote')} variant="ghost" onPress={onDelete} />
           )}
         </View>
       }
     >
-      <Text variant="display">{isNew ? t('note.newTitle') : t('note.editTitle')}</Text>
+      <View style={{ gap: SECTION_GAP, paddingTop: SECTION_GAP }}>
+        <NoteTypeRow
+          label={t('note.typeLabel')}
+          hint={t('note.typeHint')}
+          value={noteType}
+          valueLabel={tGeneration(NOTE_TYPE_LABEL_KEY[noteType])}
+          options={typeOptions}
+          closeLabel={tCommon('actions.close')}
+          onChange={setNoteType}
+        />
 
-      <View className="gap-2">
-        <Text variant="overline">{t('note.typeLabel')}</Text>
-        <OptionList options={typeOptions} value={noteType} onChange={setNoteType} />
-      </View>
-
-      {isCloze ? (
-        <View className="gap-4">
-          <TextField
-            label={t('note.textLabel')}
-            placeholder={t('note.textPlaceholder', { example: CLOZE_SYNTAX_EXAMPLE })}
-            value={text}
-            multiline
-            autoFocus={isNew}
-            onChangeText={setText}
-            {...(clozeError === null ? {} : { error: t('note.clozeInvalid') })}
-          />
-          <Text variant="caption">{t('note.clozeHelp', { syntax: CLOZE_SYNTAX_HINT })}</Text>
-          <TextField
-            label={t('note.extraLabel')}
-            placeholder={t('note.extraPlaceholder')}
-            value={extra}
-            onChangeText={setExtra}
-          />
-        </View>
-      ) : (
-        <View className="gap-4">
-          <TextField
-            label={t('note.frontLabel')}
-            placeholder={t('note.frontPlaceholder')}
-            value={front}
-            autoFocus={isNew}
-            onChangeText={setFront}
-          />
-          <TextField
-            label={t('note.backLabel')}
-            placeholder={t('note.backPlaceholder')}
-            value={back}
-            onChangeText={setBack}
-          />
-        </View>
-      )}
-
-      <View className="gap-2 pb-2">
-        <Text variant="overline">{t('note.previewLabel')}</Text>
-
-        <Card className="min-h-36">
-          {previewFaces === null ? (
-            <Text variant="body" muted>
-              {t('note.previewEmpty')}
+        {isCloze ? (
+          <View style={{ gap: FIELD_GAP }}>
+            <TextField
+              label={t('note.textLabel')}
+              placeholder={t('note.textPlaceholder', { example: CLOZE_SYNTAX_EXAMPLE })}
+              value={text}
+              multiline
+              autoFocus={isNew}
+              style={QUESTION_FIELD}
+              onChangeText={setText}
+              {...(clozeError === null ? {} : { error: t('note.clozeInvalid') })}
+            />
+            <Text muted className="mx-[16px] text-[13px] leading-[18px]">
+              {t('note.clozeHelp', { syntax: CLOZE_SYNTAX_HINT })}
             </Text>
-          ) : (
-            <View className="gap-3">
-              <Text variant="heading">{previewFaces.question}</Text>
-              <View className="h-px bg-border" />
-              <Text variant="body" muted>
-                {previewFaces.answer}
-              </Text>
-            </View>
-          )}
-        </Card>
+          </View>
+        ) : (
+          <>
+            <TextField
+              label={t('note.frontLabel')}
+              placeholder={t('note.frontPlaceholder')}
+              value={front}
+              multiline
+              autoFocus={isNew}
+              style={QUESTION_FIELD}
+              onChangeText={setFront}
+            />
+            <TextField
+              label={t('note.backLabel')}
+              placeholder={t('note.backPlaceholder')}
+              value={back}
+              style={ANSWER_FIELD}
+              onChangeText={setBack}
+            />
+          </>
+        )}
+
+        <TextField
+          label={t('note.extraLabel')}
+          placeholder={t('note.extraPlaceholder')}
+          value={extra}
+          multiline
+          style={EXTRA_FIELD}
+          onChangeText={setExtra}
+        />
+
+        <View style={{ gap: FIELD_GAP }}>
+          <Text variant="label" muted className="ml-[16px] font-normal">
+            {t('note.previewLabel')}
+          </Text>
+
+          <CardPreview faces={previewFaces} emptyLabel={t('note.previewEmpty')} />
+        </View>
       </View>
     </Screen>
   );

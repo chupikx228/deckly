@@ -1,7 +1,8 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import { DEFAULT_LOCALE, type Locale } from '@/shared/config';
+import { DEFAULT_LOCALE, STUDY_DEFAULTS, type Locale } from '@/shared/config';
 import { STORAGE_KEY, zustandStorage } from '@/shared/lib';
 
 export const THEME_PREFERENCE = {
@@ -12,13 +13,22 @@ export const THEME_PREFERENCE = {
 
 export type ThemePreference = (typeof THEME_PREFERENCE)[keyof typeof THEME_PREFERENCE];
 
+export interface DailyLimits {
+  readonly dailyNewLimit: number;
+  readonly dailyReviewLimit: number;
+}
+
 interface SettingsState {
   readonly theme: ThemePreference;
   readonly locale: Locale | null;
   readonly contentLanguage: Locale | null;
+  readonly dailyNewLimit: number;
+  readonly dailyReviewLimit: number;
   setTheme: (theme: ThemePreference) => void;
   setLocale: (locale: Locale) => void;
   setContentLanguage: (locale: Locale) => void;
+  setDailyNewLimit: (limit: number) => void;
+  setDailyReviewLimit: (limit: number) => void;
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -27,6 +37,8 @@ export const useSettingsStore = create<SettingsState>()(
       theme: THEME_PREFERENCE.SYSTEM,
       locale: null,
       contentLanguage: null,
+      dailyNewLimit: STUDY_DEFAULTS.DAILY_NEW_LIMIT,
+      dailyReviewLimit: STUDY_DEFAULTS.DAILY_REVIEW_LIMIT,
       setTheme: (theme) => {
         set({ theme });
       },
@@ -36,6 +48,12 @@ export const useSettingsStore = create<SettingsState>()(
       setContentLanguage: (contentLanguage) => {
         set({ contentLanguage });
       },
+      setDailyNewLimit: (dailyNewLimit) => {
+        set({ dailyNewLimit });
+      },
+      setDailyReviewLimit: (dailyReviewLimit) => {
+        set({ dailyReviewLimit });
+      },
     }),
     {
       name: STORAGE_KEY.SETTINGS,
@@ -44,6 +62,8 @@ export const useSettingsStore = create<SettingsState>()(
         theme: state.theme,
         locale: state.locale,
         contentLanguage: state.contentLanguage,
+        dailyNewLimit: state.dailyNewLimit,
+        dailyReviewLimit: state.dailyReviewLimit,
       }),
     },
   ),
@@ -51,3 +71,10 @@ export const useSettingsStore = create<SettingsState>()(
 
 export const selectTheme = (state: SettingsState): ThemePreference => state.theme;
 export const selectLocale = (state: SettingsState): Locale => state.locale ?? DEFAULT_LOCALE;
+
+export const useDailyLimits = (): DailyLimits => {
+  const dailyNewLimit = useSettingsStore((state) => state.dailyNewLimit);
+  const dailyReviewLimit = useSettingsStore((state) => state.dailyReviewLimit);
+
+  return useMemo(() => ({ dailyNewLimit, dailyReviewLimit }), [dailyNewLimit, dailyReviewLimit]);
+};

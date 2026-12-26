@@ -1,10 +1,12 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, Alert, View } from 'react-native';
 
 import { useNote } from '@/entities/note';
 import { deleteNote, saveNote } from '@/features/edit-note';
-import { NEW_NOTE_ID, ROUTE_PARAM } from '@/shared/config';
+import { NEW_NOTE_ID, ROUTE_PARAM, routes } from '@/shared/config';
+import { useGoBack } from '@/shared/lib';
 
 import {
   EMPTY_NOTE_FORM_VALUES,
@@ -14,7 +16,7 @@ import {
 import { NoteForm } from './note-form';
 
 export const NoteEditorScreen = () => {
-  const router = useRouter();
+  const { t: tCommon } = useTranslation('common');
   const params = useLocalSearchParams<{ deckId: string; noteId: string }>();
   const deckId = params[ROUTE_PARAM.DECK_ID];
   const routeNoteId = params[ROUTE_PARAM.NOTE_ID];
@@ -22,23 +24,30 @@ export const NoteEditorScreen = () => {
 
   const { data: noteRows } = useNote(isNew ? '' : routeNoteId);
   const existing = noteRows[0];
+  const goBack = useGoBack(routes.deckDetail(deckId));
 
   const handleSave = useCallback(
     (noteType: EditableNoteType, fields: Record<string, unknown>) => {
-      saveNote({ noteId: isNew ? null : routeNoteId, deckId, noteType, fields });
-      router.back();
+      const savedId = saveNote({ noteId: isNew ? null : routeNoteId, deckId, noteType, fields });
+
+      if (savedId === null) {
+        Alert.alert(tCommon('error.saveFailedTitle'), tCommon('error.saveFailedDescription'));
+        return;
+      }
+
+      goBack();
     },
-    [deckId, isNew, routeNoteId, router],
+    [deckId, goBack, isNew, routeNoteId, tCommon],
   );
 
   const handleDelete = useCallback(() => {
-    deleteNote(routeNoteId);
-    router.back();
-  }, [routeNoteId, router]);
+    if (!deleteNote(routeNoteId)) {
+      Alert.alert(tCommon('error.deleteFailedTitle'), tCommon('error.deleteFailedDescription'));
+      return;
+    }
 
-  const handleBack = useCallback(() => {
-    router.back();
-  }, [router]);
+    goBack();
+  }, [goBack, routeNoteId, tCommon]);
 
   if (!isNew && existing === undefined) {
     return (
@@ -55,7 +64,7 @@ export const NoteEditorScreen = () => {
       isNew={isNew}
       onSave={handleSave}
       onDelete={handleDelete}
-      onBack={handleBack}
+      onBack={goBack}
     />
   );
 };
