@@ -9,7 +9,14 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.deckly.mobile"
+      "bundleIdentifier": "com.deckly.mobile",
+      "appleTeamId": "X9S46759P4",
+      "entitlements": {
+        "com.apple.security.application-groups": ["group.com.deckly.mobile"]
+      },
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Deckly reaches its generation server on this network while the app is in development."
+      }
     },
     "android": {
       "package": "com.deckly.mobile",
@@ -39,12 +46,10 @@
           "fonts": ["./assets/fonts/BricolageGrotesque-ExtraBold.ttf"]
         }
       ],
+      "@bacons/apple-targets",
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
           "backgroundColor": "#F4F5F7",
           "dark": {
             "backgroundColor": "#0C0D12"
