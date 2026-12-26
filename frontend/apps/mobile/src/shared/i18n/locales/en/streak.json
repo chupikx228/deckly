@@ -1,0 +1,17 @@
+{
+  "title": "Streak",
+  "days_one": "{{count}} day streak",
+  "days_other": "{{count}} day streak",
+  "caption": {
+    "base": "Study every day to keep your streak alive.",
+    "milestone": "Great work. The flame has been burning for {{count}} days."
+  },
+  "actions": {
+    "continue": "Continue",
+    "share": "Share"
+  },
+  "weekday": {
+    "done": "{{day}}, done",
+    "pending": "{{day}}, not done"
+  }
+}
