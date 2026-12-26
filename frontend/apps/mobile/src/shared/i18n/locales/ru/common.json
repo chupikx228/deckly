@@ -15,6 +15,14 @@
     "loading": "Загрузка",
     "offline": "Нет соединения"
   },
+  "error": {
+    "saveFailedTitle": "Не удалось сохранить",
+    "saveFailedDescription": "Запись не сохранилась. Возможно, колоду удалили.",
+    "deleteFailedTitle": "Не удалось удалить",
+    "deleteFailedDescription": "Карточка осталась на месте. Попробуйте ещё раз.",
+    "rateFailedTitle": "Не удалось записать ответ",
+    "rateFailedDescription": "Оценка не сохранилась. Возможно, колоду удалили."
+  },
   "units": {
     "minutes": "{{count}} мин",
     "hours": "{{count}} ч",

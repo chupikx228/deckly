@@ -1,4 +1,11 @@
-export { formatDate, formatRelativeDate, formatPercent, formatCount } from './date';
+export {
+  formatDate,
+  formatRelativeDate,
+  formatDayTitle,
+  formatWeekday,
+  formatPercent,
+  formatCount,
+} from './date';
 export { describeLicense, LICENSE_KIND, type LicenseKind, type LicenseDescriptor } from './license';
 export {
   describeInterval,

@@ -17,6 +17,14 @@ export const formatRelativeDate = (timestamp: number, locale: Locale, now: numbe
   return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(days, 'day');
 };
 
+export const formatDayTitle = (timestamp: number, locale: Locale): string =>
+  new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(
+    new Date(timestamp),
+  );
+
+export const formatWeekday = (timestamp: number, locale: Locale): string =>
+  new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(new Date(timestamp));
+
 export const formatPercent = (ratio: number, locale: Locale): string =>
   new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(ratio);
 

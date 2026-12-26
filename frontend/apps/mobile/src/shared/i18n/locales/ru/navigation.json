@@ -1,21 +1,21 @@
 {
   "tabs": {
     "home": "Главная",
-    "create": "Создать",
     "decks": "Колоды",
-    "profile": "Профиль"
+    "profile": "Прогресс",
+    "building": "колода собирается"
   },
   "screens": {
     "home": "Главная",
-    "create": "Создать колоду",
     "decks": "Ваши колоды",
-    "profile": "Профиль",
+    "profile": "Прогресс",
     "deckDetail": "Колода",
     "noteEditor": "Редактор карточки",
     "study": "Повторение",
     "sessionSummary": "Сессия завершена",
     "settings": "Настройки",
     "notFound": "Страница не найдена",
-    "generation": "Генерация"
+    "generation": "Генерация",
+    "streak": "Серия"
   }
 }
