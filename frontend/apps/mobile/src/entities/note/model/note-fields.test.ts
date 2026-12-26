@@ -8,7 +8,27 @@ describe('parseTypedNote', () => {
   it('trims whitespace around basic fields', () => {
     const note = parseTypedNote(NOTE_TYPE.BASIC, { front: '  dog  ', back: 'собака' });
 
-    expect(note.fields).toEqual({ front: 'dog', back: 'собака' });
+    expect(note.fields).toEqual({ front: 'dog', back: 'собака', extra: '' });
+  });
+
+  it('keeps a basic note whose explanation comes back as null', () => {
+    const note = parseTypedNote(NOTE_TYPE.BASIC, { front: 'dog', back: 'собака', extra: null });
+
+    expect(note.fields).toEqual({ front: 'dog', back: 'собака', extra: '' });
+  });
+
+  it('keeps the explanation a basic note carries', () => {
+    const note = parseTypedNote(NOTE_TYPE.BASIC, {
+      front: 'dog',
+      back: 'собака',
+      extra: 'Ударение на первый слог',
+    });
+
+    expect(note.fields).toEqual({
+      front: 'dog',
+      back: 'собака',
+      extra: 'Ударение на первый слог',
+    });
   });
 
   it('defaults the cloze extra field to an empty string', () => {
@@ -50,7 +70,7 @@ describe('safeParseTypedNote', () => {
   it('returns the parsed note on valid input', () => {
     expect(safeParseTypedNote(NOTE_TYPE.BASIC, { front: 'a', back: 'b' })).toEqual({
       noteType: NOTE_TYPE.BASIC,
-      fields: { front: 'a', back: 'b' },
+      fields: { front: 'a', back: 'b', extra: '' },
     });
   });
 });

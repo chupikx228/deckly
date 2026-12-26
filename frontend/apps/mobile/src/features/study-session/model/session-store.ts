@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 
-import { RATING, RATING_ORDER, type Rating } from '@/shared/config';
+import {
+  EMPTY_GRADE_TOTALS,
+  GRADE_KEY,
+  RATING,
+  RATING_ORDER,
+  type GradeTotals,
+  type Rating,
+} from '@/shared/config';
 
 import type { StudyCard } from './build-queue';
 
@@ -21,6 +28,7 @@ interface SessionState {
   readonly finishedAt: number | null;
   readonly shownAt: number | null;
   readonly tally: RatingTally;
+  readonly lapsed: readonly StudyCard[];
   start: (deckId: string, queue: readonly StudyCard[], now: number) => void;
   reveal: (now: number) => void;
   advance: (rating: Rating, now: number) => void;
@@ -36,6 +44,7 @@ const initialState = {
   finishedAt: null,
   shownAt: null,
   tally: emptyTally(),
+  lapsed: [],
 } as const;
 
 export const useSessionStore = create<SessionState>()((set, get) => ({
@@ -52,6 +61,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
       finishedAt: null,
       shownAt: now,
       tally: emptyTally(),
+      lapsed: [],
     });
   },
 
@@ -60,21 +70,23 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   },
 
   advance: (rating, now) => {
-    const { index, queue, tally } = get();
+    const { index, queue, tally, lapsed } = get();
     const nextIndex = index + 1;
     const isLast = nextIndex >= queue.length;
+    const current = queue[index];
 
     set({
       index: nextIndex,
       isRevealed: false,
       shownAt: now,
       tally: { ...tally, [rating]: tally[rating] + 1 },
+      lapsed: rating === RATING.AGAIN && current !== undefined ? [...lapsed, current] : lapsed,
       finishedAt: isLast ? now : null,
     });
   },
 
   reset: () => {
-    set({ ...initialState, tally: emptyTally() });
+    set({ ...initialState, tally: emptyTally(), lapsed: [] });
   },
 }));
 
@@ -97,3 +109,13 @@ export const selectAccuracy = (state: SessionState): number | null => {
 
 export const selectDurationMs = (state: SessionState): number =>
   state.startedAt === null || state.finishedAt === null ? 0 : state.finishedAt - state.startedAt;
+
+export const selectLapsed = (state: SessionState): readonly StudyCard[] => state.lapsed;
+
+export const selectTally = (state: SessionState): RatingTally => state.tally;
+
+export const toGradeTotals = (tally: RatingTally): GradeTotals =>
+  RATING_ORDER.reduce<GradeTotals>(
+    (totals, rating) => ({ ...totals, [GRADE_KEY[rating]]: tally[rating] }),
+    EMPTY_GRADE_TOTALS,
+  );

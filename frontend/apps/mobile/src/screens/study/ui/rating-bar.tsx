@@ -1,10 +1,15 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, type TextStyle } from 'react-native';
 
 import { RATING, RATING_ORDER, type Rating } from '@/shared/config';
 import { describeInterval, type IntervalUnit } from '@/shared/lib';
 import { Text } from '@/shared/ui';
+
+const TABULAR: TextStyle = { fontVariant: ['tabular-nums'] };
+
+const BUTTON_HEIGHT = 68;
+const DOT_SIZE = 7;
 
 const UNIT_KEY = {
   minutes: 'units.minutes',
@@ -53,21 +58,24 @@ export const RatingBar = ({ intervals, now, onRate }: RatingBarProps) => {
         <Pressable
           key={rating}
           accessibilityRole="button"
-          accessibilityLabel={t(RATING_LABEL_KEY[rating])}
+          accessibilityLabel={`${t(RATING_LABEL_KEY[rating])}, ${intervalLabel(rating)}`}
           onPress={() => {
             onRate(rating);
           }}
-          className={[
-            'flex-1 items-center justify-center gap-0.5 rounded-2xl py-3 active:opacity-80',
-            RATING_CLASS[rating],
-          ].join(' ')}
+          style={{ height: BUTTON_HEIGHT }}
+          className="flex-1 items-center justify-center gap-1 rounded-card border border-border bg-surface active:opacity-80"
         >
-          <Text variant="label" className="text-white">
-            {t(RATING_LABEL_KEY[rating])}
-          </Text>
-          <Text variant="caption" className="text-white/80">
-            {intervalLabel(rating)}
-          </Text>
+          <Text variant="subheadline">{t(RATING_LABEL_KEY[rating])}</Text>
+
+          <View className="flex-row items-center gap-1.5">
+            <View
+              style={{ height: DOT_SIZE, width: DOT_SIZE }}
+              className={['rounded-full', RATING_CLASS[rating]].join(' ')}
+            />
+            <Text variant="footnote" style={TABULAR}>
+              {intervalLabel(rating)}
+            </Text>
+          </View>
         </Pressable>
       ))}
     </View>

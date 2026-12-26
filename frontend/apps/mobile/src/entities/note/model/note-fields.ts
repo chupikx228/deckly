@@ -2,29 +2,42 @@ import { z } from 'zod';
 
 import { NOTE_TYPE, type NoteType } from '@/shared/config';
 
-const nonEmpty = z.string().trim().min(1);
+const VISIBLE_CHARACTER = /[^\s\u200B-\u200D\u2060\uFEFF]/;
+
+const nonEmpty = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => VISIBLE_CHARACTER.test(value));
 
 export const basicFieldsSchema = z.object({
   front: nonEmpty,
   back: nonEmpty,
+  extra: z.string().catch(''),
 });
 
 export const optionalReversedFieldsSchema = z.object({
   front: nonEmpty,
   back: nonEmpty,
   addReverse: z.boolean().default(false),
+  extra: z.string().catch(''),
 });
 
 export const clozeFieldsSchema = z.object({
   text: nonEmpty,
-  extra: z.string().default(''),
+  extra: z.string().catch(''),
 });
 
-export const multipleChoiceFieldsSchema = z.object({
-  question: nonEmpty,
-  answer: nonEmpty,
-  distractors: z.array(nonEmpty).min(2).max(4),
-});
+export const multipleChoiceFieldsSchema = z
+  .object({
+    question: nonEmpty,
+    answer: nonEmpty,
+    distractors: z.array(nonEmpty).min(2).max(4),
+  })
+  .refine(
+    (fields) =>
+      new Set([fields.answer, ...fields.distractors]).size === fields.distractors.length + 1,
+  );
 
 export const imageOcclusionRegionSchema = z.object({
   ordinal: z.number().int().min(1),
@@ -38,7 +51,7 @@ export const imageOcclusionRegionSchema = z.object({
 export const imageOcclusionFieldsSchema = z.object({
   imageId: nonEmpty,
   regions: z.array(imageOcclusionRegionSchema).min(1),
-  extra: z.string().default(''),
+  extra: z.string().catch(''),
 });
 
 export const NOTE_FIELD_SCHEMA = {

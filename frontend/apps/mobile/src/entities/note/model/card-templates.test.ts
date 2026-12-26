@@ -18,6 +18,12 @@ const cloze = parseTypedNote(NOTE_TYPE.CLOZE, {
   text: '{{c1::Paris}} is the capital of {{c2::France}}.',
 });
 
+const explained = parseTypedNote(NOTE_TYPE.BASIC, {
+  front: 'dog',
+  back: 'собака',
+  extra: 'Ударение на первый слог',
+});
+
 describe('deriveCardOrdinals', () => {
   it('produces one card for a basic note', () => {
     expect(deriveCardOrdinals(basic)).toEqual([FORWARD_ORDINAL]);
@@ -166,5 +172,122 @@ describe('countNoteCards', () => {
 
   it('counts nothing for cloze text without a deletion', () => {
     expect(countNoteCards(NOTE_TYPE.CLOZE, { text: 'no markers here' })).toBe(0);
+  });
+});
+
+describe('getCardFaces explanation', () => {
+  it('shows the explanation of a basic note under its answer', () => {
+    const faces = getCardFaces(explained, FORWARD_ORDINAL);
+
+    expect(faces.hint).toBe('Ударение на первый слог');
+  });
+
+  it('keeps the explanation on the reverse card of a reversed note', () => {
+    const note = parseTypedNote(NOTE_TYPE.BASIC_REVERSED, {
+      front: 'dog',
+      back: 'собака',
+      extra: 'Ударение на первый слог',
+    });
+
+    expect(getCardFaces(note, REVERSE_ORDINAL).hint).toBe('Ударение на первый слог');
+  });
+
+  it('shows no explanation when a basic note leaves it blank', () => {
+    const note = parseTypedNote(NOTE_TYPE.BASIC, { front: 'dog', back: 'собака', extra: '   ' });
+
+    expect(getCardFaces(note, FORWARD_ORDINAL).hint).toBeNull();
+  });
+});
+
+describe('getCardFaces for a type-in note', () => {
+  const typeIn = parseTypedNote(NOTE_TYPE.BASIC_TYPE_IN, {
+    front: 'Какая кость образует лоб?',
+    back: 'Лобная кость',
+    extra: 'Непарная кость мозгового отдела черепа',
+  });
+
+  it('asks for the answer to be typed instead of shown', () => {
+    expect(getCardFaces(typeIn, FORWARD_ORDINAL).kind).toBe(CARD_FACE_KIND.TYPE_IN);
+  });
+
+  it('carries the question, the answer and the hint', () => {
+    const faces = getCardFaces(typeIn, FORWARD_ORDINAL);
+
+    if (faces.kind !== CARD_FACE_KIND.TYPE_IN) {
+      throw new Error('expected a type-in face');
+    }
+
+    expect(faces.question).toBe('Какая кость образует лоб?');
+    expect(faces.answer).toBe('Лобная кость');
+    expect(faces.hint).toBe('Непарная кость мозгового отдела черепа');
+  });
+
+  it('never reverses, whatever ordinal it is asked for', () => {
+    const faces = getCardFaces(typeIn, REVERSE_ORDINAL);
+
+    if (faces.kind !== CARD_FACE_KIND.TYPE_IN) {
+      throw new Error('expected a type-in face');
+    }
+
+    expect(faces.question).toBe('Какая кость образует лоб?');
+  });
+
+  it('produces exactly one card', () => {
+    expect(deriveCardOrdinals(typeIn)).toEqual([FORWARD_ORDINAL]);
+  });
+});
+
+describe('getCardFaces for a multiple-choice note', () => {
+  const choice = parseTypedNote(NOTE_TYPE.MULTIPLE_CHOICE, {
+    question: 'Какая кость лежит между глазницами?',
+    answer: 'Решётчатая кость',
+    distractors: ['Клиновидная кость', 'Скуловая кость', 'Нёбная кость'],
+  });
+
+  it('offers the answer among the distractors', () => {
+    const faces = getCardFaces(choice, FORWARD_ORDINAL);
+
+    if (faces.kind !== CARD_FACE_KIND.CHOICE) {
+      throw new Error('expected a choice face');
+    }
+
+    expect(faces.options).toHaveLength(4);
+    expect(faces.options).toContain('Решётчатая кость');
+    expect(faces.options).toContain('Нёбная кость');
+  });
+
+  it('orders the options the same way every time', () => {
+    const first = getCardFaces(choice, FORWARD_ORDINAL);
+    const second = getCardFaces(choice, FORWARD_ORDINAL);
+
+    if (first.kind !== CARD_FACE_KIND.CHOICE || second.kind !== CARD_FACE_KIND.CHOICE) {
+      throw new Error('expected choice faces');
+    }
+
+    expect(first.options).toEqual(second.options);
+  });
+
+  it('does not always put the answer first', () => {
+    const faces = getCardFaces(choice, FORWARD_ORDINAL);
+
+    if (faces.kind !== CARD_FACE_KIND.CHOICE) {
+      throw new Error('expected a choice face');
+    }
+
+    expect(faces.options[0]).not.toBe('Решётчатая кость');
+  });
+
+  it('keeps the answer available for marking the right option', () => {
+    const faces = getCardFaces(choice, FORWARD_ORDINAL);
+
+    if (faces.kind !== CARD_FACE_KIND.CHOICE) {
+      throw new Error('expected a choice face');
+    }
+
+    expect(faces.answer).toBe('Решётчатая кость');
+  });
+
+  it('produces exactly one card', () => {
+    expect(deriveCardOrdinals(choice)).toEqual([FORWARD_ORDINAL]);
   });
 });

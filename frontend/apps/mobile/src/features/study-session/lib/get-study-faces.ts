@@ -1,5 +1,5 @@
 import { CARD_FACE_KIND, getCardFaces, safeParseTypedNote, type CardFaces } from '@/entities/note';
-import type { StudyCard } from '@/features/study-session';
+import type { StudyCard } from '../model/build-queue';
 
 export const EMPTY_FACES: CardFaces = {
   kind: CARD_FACE_KIND.TEXT,
