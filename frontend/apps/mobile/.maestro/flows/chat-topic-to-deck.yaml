@@ -1,0 +1,19 @@
+appId: com.deckly.mobile
+name: A topic becomes a deck that reaches the Decks tab
+tags:
+  - chat
+  - generation
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-deck.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- assertVisible: '10 cards due · 10 cards'
+
+- tapOn: 'Back'
+- tapOn: 'Decks'
+- assertNotVisible: 'No decks yet'
+- assertVisible: 'Open deck .*Road signs.*'

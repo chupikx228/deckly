@@ -1,0 +1,45 @@
+appId: com.deckly.mobile
+name: The plan sends you to the card types and takes the answer back
+tags:
+  - chat
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Message'
+- inputText: 'Road signs'
+- hideKeyboard
+- tapOn: 'Send'
+- extendedWaitUntil:
+    visible: 'Check the settings.*'
+    timeout: 15000
+
+- assertVisible: 'Types: Question and answer'
+- tapOn: 'Types: Question and answer'
+- extendedWaitUntil:
+    visible: 'Card types'
+    timeout: 10000
+- assertVisible: 'What the deck is built from.*'
+
+- tapOn: 'Both directions, .*'
+- tapOn: 'Fill in the blank, .*'
+
+- tapOn: 'Back'
+- extendedWaitUntil:
+    visible: 'Types: Question and answer, Both directions, Fill in the blank'
+    timeout: 10000
+
+- tapOn: 'Types: .*'
+- extendedWaitUntil:
+    visible: 'Card types'
+    timeout: 10000
+
+- tapOn: 'Question and answer, .*'
+- tapOn: 'Both directions, .*'
+- tapOn: 'Fill in the blank, .*'
+- assertVisible: 'Fill in the blank, .*'
+
+- tapOn: 'Back'
+- extendedWaitUntil:
+    visible: 'Types: Fill in the blank'
+    timeout: 10000

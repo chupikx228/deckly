@@ -3,24 +3,23 @@ import { NOTE_TYPE } from '@/shared/config';
 import type { NoteRow } from '@/shared/db';
 
 export type EditableNoteType =
-  typeof NOTE_TYPE.BASIC | typeof NOTE_TYPE.BASIC_REVERSED | typeof NOTE_TYPE.CLOZE;
+  | typeof NOTE_TYPE.BASIC
+  | typeof NOTE_TYPE.BASIC_REVERSED
+  | typeof NOTE_TYPE.BASIC_TYPE_IN
+  | typeof NOTE_TYPE.CLOZE;
 
 export const EDITABLE_NOTE_TYPES: readonly EditableNoteType[] = [
   NOTE_TYPE.BASIC,
   NOTE_TYPE.BASIC_REVERSED,
+  NOTE_TYPE.BASIC_TYPE_IN,
   NOTE_TYPE.CLOZE,
 ];
 
 export const NOTE_TYPE_LABEL_KEY = {
   [NOTE_TYPE.BASIC]: 'noteType.basic',
   [NOTE_TYPE.BASIC_REVERSED]: 'noteType.basic_reversed',
+  [NOTE_TYPE.BASIC_TYPE_IN]: 'noteType.basic_type_in',
   [NOTE_TYPE.CLOZE]: 'noteType.cloze',
-} as const satisfies Record<EditableNoteType, string>;
-
-export const NOTE_TYPE_HINT_KEY = {
-  [NOTE_TYPE.BASIC]: 'note.typeHintBasic',
-  [NOTE_TYPE.BASIC_REVERSED]: 'note.typeHintReversed',
-  [NOTE_TYPE.CLOZE]: 'note.typeHintCloze',
 } as const satisfies Record<EditableNoteType, string>;
 
 export interface NoteFormValues {
@@ -55,12 +54,17 @@ export const toNoteFormValues = (note: NoteRow): NoteFormValues => {
     };
   }
 
-  if (typed.noteType === NOTE_TYPE.BASIC || typed.noteType === NOTE_TYPE.BASIC_REVERSED) {
+  if (
+    typed.noteType === NOTE_TYPE.BASIC ||
+    typed.noteType === NOTE_TYPE.BASIC_REVERSED ||
+    typed.noteType === NOTE_TYPE.BASIC_TYPE_IN
+  ) {
     return {
       ...EMPTY_NOTE_FORM_VALUES,
       noteType: typed.noteType,
       front: typed.fields.front,
       back: typed.fields.back,
+      extra: typed.fields.extra,
     };
   }
 

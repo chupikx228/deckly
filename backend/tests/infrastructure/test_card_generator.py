@@ -25,7 +25,7 @@ from deckly.domain.source import WebSource
 from deckly.domain.text import is_blank, utf16_length
 from deckly.infrastructure.card_generator.generator import MAX_IMAGE_QUERY_CHARACTERS, LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
-from deckly.infrastructure.card_generator.prompt import DOCUMENT_SUBJECT
+from deckly.infrastructure.card_generator.prompt import DEPTH_FROM_SUBJECT, DOCUMENT_SUBJECT
 from deckly.infrastructure.llm.client import (
     LlmClient,
     LlmRejectedError,
@@ -1060,6 +1060,25 @@ async def test_every_difficulty_can_be_prompted(difficulty: Difficulty) -> None:
 
     assert len(result.notes) == 1
     assert difficulty in llm.prompts[0].user
+
+
+async def test_an_absent_difficulty_sends_the_depth_rule_instead_of_a_level() -> None:
+    llm = FakeLlmClient(model_reply(document(basic(1))))
+    job_request = GenerationRequest(
+        topic=TOPIC,
+        language="ru",
+        card_count=5,
+        difficulty=None,
+        note_types=(NoteType.BASIC,),
+        include_images=False,
+        instructions=None,
+    )
+
+    await generate(llm, job_request)
+
+    [prompt] = llm.prompts
+    assert DEPTH_FROM_SUBJECT in prompt.user
+    assert not any(level in prompt.user for level in Difficulty)
 
 
 async def test_prompt_carries_user_instructions_only_when_there_are_some() -> None:

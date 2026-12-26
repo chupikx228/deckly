@@ -24,7 +24,7 @@ export const NotePreview = ({ note, invalidLabel, occlusionLabel, onPress }: Not
   if (typed === null) {
     return (
       <Card onPress={onPress}>
-        <Text variant="body" className="text-danger">
+        <Text variant="body" className="!text-danger">
           {invalidLabel}
         </Text>
       </Card>

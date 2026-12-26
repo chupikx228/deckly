@@ -20,7 +20,7 @@ export const OptionList = <Value extends string>({
   value,
   onChange,
 }: OptionListProps<Value>) => (
-  <View className="overflow-hidden rounded-2xl border border-border">
+  <View className="overflow-hidden rounded-card border border-border">
     {options.map((option, index) => {
       const isSelected = option.value === value;
 

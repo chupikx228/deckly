@@ -1,0 +1,53 @@
+appId: com.deckly.mobile
+name: Markup and template payloads survive as plain text
+tags:
+  - decks
+  - hostile
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/manual-deck.yaml
+
+- tapOn: 'Add a card'
+- extendedWaitUntil:
+    visible: 'New card'
+    timeout: 10000
+
+- tapOn: 'dog'
+- inputText: '<script>alert(1)</script>'
+- tapOn: 'собака'
+- inputText: '{{deckTitle}} #{7*7}'
+- tapOn: 'A short note under the answer'
+- inputText: '" OR ""=" -- '
+
+- assertVisible: '.*<script>alert\(1\)</script>.*'
+- assertVisible: '.*deckTitle.*'
+- assertNotVisible: '.*49.*'
+
+- tapOn: 'Save'
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 15000
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'What shall we learn?'
+    timeout: 90000
+- tapOn: 'Decks'
+- tapOn: 'Open deck .*Kanji N5.*'
+
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 15000
+- assertVisible: '.*<script>alert\(1\)</script>.*'
+
+- tapOn: 'Study'
+- extendedWaitUntil:
+    visible: 'Show answer'
+    timeout: 15000
+- assertVisible: '.*<script>alert\(1\)</script>.*'
+- tapOn: 'Show answer'
+- extendedWaitUntil:
+    visible: '.*deckTitle.*'
+    timeout: 10000
+- assertNotVisible: '.*49.*'

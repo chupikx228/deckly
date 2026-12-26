@@ -15,6 +15,14 @@
     "loading": "Loading",
     "offline": "No connection"
   },
+  "error": {
+    "saveFailedTitle": "Could not save",
+    "saveFailedDescription": "Nothing was saved. The deck may have been deleted.",
+    "deleteFailedTitle": "Could not delete",
+    "deleteFailedDescription": "The card is still there. Try again.",
+    "rateFailedTitle": "Could not record the answer",
+    "rateFailedDescription": "The rating was not saved. The deck may have been deleted."
+  },
   "units": {
     "minutes": "{{count}}m",
     "hours": "{{count}}h",

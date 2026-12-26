@@ -8,9 +8,19 @@
     "totalCount_few": "{{count}} карточки",
     "totalCount_many": "{{count}} карточек",
     "totalCount_other": "{{count}} карточки",
+    "countShort_one": "{{count}} карт.",
+    "countShort_few": "{{count}} карт.",
+    "countShort_many": "{{count}} карт.",
+    "countShort_other": "{{count}} карт.",
     "noneDue": "Сегодня повторять нечего",
     "noneDueHint": "Добавьте колоду, чтобы видеть повторения здесь",
-    "lastStudied": "Последнее повторение {{date}}"
+    "lastStudied": "Последнее повторение {{date}}",
+    "manualSuffix": "{{total}}, вручную",
+    "sourceManual": "Своя колода",
+    "sourceAi": "Собрана ИИ",
+    "noCards": "Пока пусто",
+    "openDeck": "Открыть колоду «{{title}}»",
+    "openChat": "Открыть чат колоды «{{title}}»"
   },
   "actions": {
     "study": "Повторять",
@@ -19,7 +29,8 @@
     "rename": "Переименовать",
     "archive": "В архив",
     "deleteNote": "Удалить карточку",
-    "deleteDeck": "Удалить колоду"
+    "deleteDeck": "Удалить колоду",
+    "createDeckManual": "Новая колода вручную"
   },
   "empty": {
     "title": "Колод пока нет",
@@ -27,10 +38,17 @@
     "notesTitle": "Колода пустая",
     "notesDescription": "Добавьте первую карточку."
   },
+  "missing": {
+    "title": "Колода не найдена",
+    "description": "Возможно, её удалили."
+  },
   "list": {
-    "recent": "Недавние",
     "all": "Все колоды",
-    "searchPlaceholder": "Поиск по колодам"
+    "searchPlaceholder": "Поиск по колодам",
+    "search": "Поиск по колодам",
+    "nothingFound": "Ничего не нашлось",
+    "closeSearch": "Закрыть поиск",
+    "nothingFoundDescription": "Попробуйте другое название."
   },
   "form": {
     "titleLabel": "Название колоды",
@@ -41,14 +59,14 @@
   },
   "note": {
     "invalid": "Не удалось прочитать эту карточку",
-    "frontLabel": "Лицевая сторона",
+    "frontLabel": "Вопрос",
     "frontPlaceholder": "dog",
-    "backLabel": "Обратная сторона",
+    "backLabel": "Ответ",
     "backPlaceholder": "собака",
     "textLabel": "Текст с пропусками",
     "textPlaceholder": "Люди высадились на Луне в {{example}}",
-    "extraLabel": "Дополнение",
-    "extraPlaceholder": "Необязательный контекст рядом с ответом",
+    "extraLabel": "Пояснение, если нужно",
+    "extraPlaceholder": "Короткая подсказка под ответом",
     "clozeHelp": "Оберните скрываемое в {{syntax}}. Каждый номер станет отдельной карточкой.",
     "clozeInvalid": "Добавьте хотя бы один пропуск, нумерация с 1 без пропусков.",
     "typeLabel": "Тип карточки",
@@ -57,12 +75,15 @@
     "cardCount_many": "Даёт {{count}} карточек",
     "cardCount_other": "Даёт {{count}} карточки",
     "newTitle": "Новая карточка",
-    "editTitle": "Редактирование карточки",
+    "editTitle": "Карточка",
     "typeHintBasic": "Одна карточка: лицо → оборот",
     "typeHintReversed": "Две карточки, в обе стороны",
+    "typeHintTypeIn": "Ввести ответ самому",
     "typeHintCloze": "По карточке на каждый пропуск",
-    "previewLabel": "Предпросмотр",
-    "previewEmpty": "Заполните поля — здесь появится карточка"
+    "typeHintOcclusion": "Области картинки, закрытые по одной",
+    "previewLabel": "Как будет выглядеть",
+    "previewEmpty": "Заполните поля — здесь появится карточка",
+    "typeHint": "«В обе стороны» сделает из записи две карточки, у каждой своё расписание."
   },
   "deleteConfirm": {
     "title": "Удалить колоду?",

@@ -1,0 +1,51 @@
+appId: com.deckly.mobile
+name: The link sheet refuses every scheme but http and https
+tags:
+  - chat
+  - attachment
+  - hostile
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Attach a document, link or recording'
+- extendedWaitUntil:
+    visible: 'Link'
+    timeout: 10000
+- tapOn: 'Link'
+
+- extendedWaitUntil:
+    visible: 'Article link'
+    timeout: 10000
+
+- tapOn: 'Article link'
+- inputText: 'javascript:alert(document.cookie)'
+- tapOn: 'Continue'
+- assertVisible: "That doesn't look like an article or recording link"
+- assertNotVisible: 'Remove attachment'
+
+- tapOn: 'Article link'
+- eraseText: 40
+- inputText: 'JaVaScRiPt:alert(1)'
+- tapOn: 'Continue'
+- assertVisible: "That doesn't look like an article or recording link"
+
+- tapOn: 'Article link'
+- eraseText: 40
+- inputText: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=='
+- tapOn: 'Continue'
+- assertVisible: "That doesn't look like an article or recording link"
+
+- tapOn: 'Article link'
+- eraseText: 70
+- inputText: 'file:///etc/passwd'
+- tapOn: 'Continue'
+- assertVisible: "That doesn't look like an article or recording link"
+- assertVisible: 'Article link'
+- assertNotVisible: 'Remove attachment'
+
+- tapOn: 'Article link'
+- eraseText: 30
+- inputText: 'https://admin:hunter2@example.com/article'
+- tapOn: 'Continue'
+- assertVisible: "That doesn't look like an article or recording link"
+- assertNotVisible: 'hunter2'

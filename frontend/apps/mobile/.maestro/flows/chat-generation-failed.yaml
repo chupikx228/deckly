@@ -1,0 +1,21 @@
+appId: com.deckly.mobile
+name: A failed build reports itself and offers a retry
+tags:
+  - chat
+  - generation
+  - failure
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Message'
+- inputText: 'topics that fail to build'
+- tapOn: 'Send'
+- extendedWaitUntil:
+    visible: 'Check the settings.*'
+    timeout: 15000
+- tapOn:
+    text: 'Build .* cards'
+- extendedWaitUntil:
+    visible: 'The deck could not be built.'
+    timeout: 60000
+- assertVisible: 'Build again'

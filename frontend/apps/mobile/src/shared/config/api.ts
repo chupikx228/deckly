@@ -14,6 +14,24 @@ export const GENERATION = {
   MAX_CARD_COUNT: 200,
 } as const;
 
+export const TOPIC_LENGTH = {
+  MIN: 3,
+  MAX: 200,
+} as const;
+
+export const GENERATION_SOURCE = {
+  TOPIC: 'topic',
+  DOCUMENT: 'document',
+  RECORDING: 'recording',
+  ARTICLE: 'article',
+} as const;
+
+export type GenerationSource = (typeof GENERATION_SOURCE)[keyof typeof GENERATION_SOURCE];
+
+export const CARD_COUNT_OPTIONS = [10, 20, 30, 50] as const;
+
+export type CardCountOption = (typeof CARD_COUNT_OPTIONS)[number];
+
 export const UPLOAD = {
   MAX_BYTES: 25 * 1024 * 1024,
   MAX_RECORDING_BYTES: 48 * 1024 * 1024,

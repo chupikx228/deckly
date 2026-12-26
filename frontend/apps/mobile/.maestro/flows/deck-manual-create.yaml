@@ -1,0 +1,56 @@
+appId: com.deckly.mobile
+name: A hand-made deck takes a card and studies it
+tags:
+  - decks
+  - smoke
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'New deck by hand'
+    timeout: 15000
+- tapOn: 'New deck by hand'
+
+- extendedWaitUntil:
+    visible: 'Irregular verbs'
+    timeout: 10000
+- tapOn: 'Irregular verbs'
+- inputText: 'Kanji N5'
+- tapOn: 'Create deck'
+
+- extendedWaitUntil:
+    visible: 'This deck is empty'
+    timeout: 15000
+- assertVisible: 'Add your first card to get started.'
+
+- tapOn: 'Add a card'
+- extendedWaitUntil:
+    visible: 'New card'
+    timeout: 10000
+
+- tapOn: 'dog'
+- inputText: 'mizu'
+- tapOn: 'собака'
+- inputText: 'water'
+- tapOn: 'A short note under the answer'
+- inputText: 'radical: water'
+
+- assertVisible: 'Makes 1 card'
+- tapOn: 'Save'
+
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 15000
+- assertVisible: '.*1 card.*'
+
+- tapOn: 'Study'
+- extendedWaitUntil:
+    visible: 'Show answer'
+    timeout: 15000
+- assertVisible: 'mizu'
+- tapOn: 'Show answer'
+- extendedWaitUntil:
+    visible: '.*water.*'
+    timeout: 10000
+- tapOn: 'Good, .*'

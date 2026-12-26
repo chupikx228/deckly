@@ -163,40 +163,49 @@ export const GenerationPreview = ({
 
   return (
     <Screen
+      bleedTop
+      headerFade
       header={
-        <BackHeader onBack={handleDiscardAll} accessibilityLabel={tCommon('actions.close')} />
+        <>
+          <BackHeader onBack={handleDiscardAll} accessibilityLabel={tCommon('actions.close')} />
+
+          <View className="gap-1 py-3">
+            <Text variant="title">{t('preview.title')}</Text>
+            <Text variant="caption">{t('preview.noteCount', { count: notes.length })}</Text>
+
+            {unreadableCount === 0 ? null : (
+              <Text variant="caption" className="text-warning">
+                {t('preview.skipped', { count: unreadableCount })}
+              </Text>
+            )}
+          </View>
+        </>
       }
     >
-      <View className="gap-1 py-3">
-        <Text variant="title">{t('preview.title')}</Text>
-        <Text variant="caption">{t('preview.noteCount', { count: notes.length })}</Text>
+      {(topInset) => (
+        <>
+          <FlashList
+            data={notes}
+            renderItem={renderItem}
+            keyExtractor={keyExtractor}
+            contentInsetAdjustmentBehavior="never"
+            automaticallyAdjustContentInsets={false}
+            contentContainerStyle={{ paddingTop: topInset }}
+            ItemSeparatorComponent={() => <View className="h-3" />}
+            showsVerticalScrollIndicator={false}
+          />
 
-        {unreadableCount === 0 ? null : (
-          <Text variant="caption" className="text-warning">
-            {t('preview.skipped', { count: unreadableCount })}
-          </Text>
-        )}
-      </View>
-
-      <FlashList
-        data={notes}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        contentInsetAdjustmentBehavior="never"
-        automaticallyAdjustContentInsets={false}
-        ItemSeparatorComponent={() => <View className="h-3" />}
-        showsVerticalScrollIndicator={false}
-      />
-
-      <View className="gap-2 py-4">
-        <Button label={t('preview.save')} isLoading={isSaving} onPress={handleSave} />
-        <Button
-          label={t('preview.discard')}
-          variant="ghost"
-          disabled={isSaving}
-          onPress={handleDiscardAll}
-        />
-      </View>
+          <View className="gap-2 py-4">
+            <Button label={t('preview.save')} isLoading={isSaving} onPress={handleSave} />
+            <Button
+              label={t('preview.discard')}
+              variant="ghost"
+              disabled={isSaving}
+              onPress={handleDiscardAll}
+            />
+          </View>
+        </>
+      )}
     </Screen>
   );
 };

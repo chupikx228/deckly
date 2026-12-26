@@ -1,0 +1,24 @@
+appId: com.deckly.mobile
+name: A discarded card never reaches the saved deck
+tags:
+  - generation
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-to-review.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- assertVisible: '10 cards generated'
+- tapOn: 'Discard'
+- extendedWaitUntil:
+    visible: '9 cards generated'
+    timeout: 15000
+
+- tapOn: 'Save deck'
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 30000
+- assertVisible: '.*9 cards.*'

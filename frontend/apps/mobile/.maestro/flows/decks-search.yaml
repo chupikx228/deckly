@@ -1,0 +1,50 @@
+appId: com.deckly.mobile
+name: Deck search filters and never answers a wildcard with everything
+tags:
+  - decks
+  - hostile
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-deck.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- tapOn: 'Back'
+- tapOn: 'Home'
+- tapOn: 'New chat'
+- runFlow:
+    file: ../subflows/build-deck.yaml
+    env:
+      TOPIC: 'Spanish for a trip'
+      CARD_COUNT: '10'
+
+- tapOn: 'Back'
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'Open deck .*Road signs.*'
+    timeout: 15000
+- assertVisible: 'Open deck .*Spanish for a trip.*'
+
+- tapOn: 'Search decks'
+- inputText: 'span'
+- extendedWaitUntil:
+    visible: 'Open deck .*Spanish for a trip.*'
+    timeout: 10000
+- assertNotVisible: 'Open deck .*Road signs.*'
+
+- eraseText: 4
+- inputText: "%' OR 1=1 --"
+- extendedWaitUntil:
+    visible: 'Nothing found'
+    timeout: 10000
+- assertNotVisible: 'Open deck .*Road signs.*'
+- assertNotVisible: 'Open deck .*Spanish for a trip.*'
+- assertNotVisible: 'No decks yet'
+
+- eraseText: 12
+- extendedWaitUntil:
+    visible: 'Open deck .*Road signs.*'
+    timeout: 10000
+- assertVisible: 'Open deck .*Spanish for a trip.*'

@@ -66,14 +66,21 @@ Do not revisit these without an explicit instruction from the user.
 
 ## Toolchain constraints
 
-The project is pinned to **Expo SDK 54** on purpose. SDK 56 and later require Xcode 26.4+
-(Swift 6.3) to compile `ExpoModulesJSI`; this machine runs Xcode 16.2, where the build fails
-during package resolution with `package 'apple' is using Swift tools version 6.2.0 but the
-installed version is 6.0.0`. SDK 54 needs only Xcode 16.1+.
+The project is pinned to **Expo SDK 54** on purpose. The pin still holds, but the reason has
+moved up a layer: SDK 56 and later need Xcode 26.4+ (Swift 6.3) to compile `ExpoModulesJSI`,
+and Xcode 26.4 itself requires macOS Tahoe 26.2+. This machine runs macOS Sequoia 15.8.3,
+where Xcode 26.3 is the newest release that installs at all. The blocker is now the operating
+system, not the IDE.
+
+The machine runs **Xcode 26.3, which carries the iOS 26.2 SDK**. SDK 54 was rebuilt under it
+from an empty DerivedData with no errors and no source changes — every native module included
+— so a newer Xcode is not a problem for an older Expo SDK. The incompatibility only runs the
+other way. The previous toolchain is kept at `/Applications/Xcode 16.2.app`; switch between
+them with `sudo xcode-select -s`.
 
 Do not run `expo install --fix` against a newer SDK, and do not bump `expo` past `~54` until
-the local Xcode is upgraded. If you do, the JavaScript side will keep working and only the
-native build will break, which makes the cause easy to misread.
+macOS is upgraded. If you do, the JavaScript side will keep working and only the native build
+will break, which makes the cause easy to misread.
 
 Two related pins exist for the same reason:
 
@@ -147,6 +154,10 @@ suggestions.
   typed translations, formatting
 - [`.claude/docs/data-model.md`](.claude/docs/data-model.md) — note/card model, note types,
   review log, FSRS state
+- [`.claude/docs/redesign.md`](.claude/docs/redesign.md) — the chat-first redesign: decisions
+  taken, backend readiness, which slices go and which are rebuilt
+- [`.claude/docs/design-todo.md`](.claude/docs/design-todo.md) — the screens no mockup
+  covered and what is left to do on them
 - [`.claude/backend/api-contract.md`](.claude/backend/api-contract.md) — endpoint contract
   the Python backend implements
 - [`.claude/backend/openapi.yaml`](.claude/backend/openapi.yaml) — the machine-readable spec

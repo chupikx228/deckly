@@ -10,6 +10,7 @@ import {
   deriveCardOrdinals,
   getCardFaces,
   safeParseTypedNote,
+  SourceCitation,
   type ImageOcclusionRegion,
 } from '@/entities/note';
 import { NOTE_TYPE } from '@/shared/config';
@@ -17,7 +18,6 @@ import { Button, Card, Text } from '@/shared/ui';
 import { OcclusionEditor } from '@/widgets/occlusion';
 
 import { ReasonPicker } from './reason-picker';
-import { SourceCitation } from './source-citation';
 
 export interface GeneratedNoteCardProps {
   note: GeneratedNote;
@@ -66,7 +66,7 @@ export const GeneratedNoteCard = memo(
     if (typed === null) {
       return (
         <Card>
-          <Text variant="body" className="text-danger">
+          <Text variant="body" className="!text-danger">
             {tDeck('note.invalid')}
           </Text>
         </Card>
@@ -84,7 +84,7 @@ export const GeneratedNoteCard = memo(
         <Card>
           <View className="gap-3">
             {occlusionImage === null ? (
-              <Text variant="body" className="text-danger">
+              <Text variant="body" className="!text-danger">
                 {tDeck('occlusion.unavailable')}
               </Text>
             ) : (
@@ -128,29 +128,31 @@ export const GeneratedNoteCard = memo(
 
           <SourceCitation source={firstSource} />
 
-          {isPickingReason ? (
-            <ReasonPicker onPick={handlePickReason} onCancel={handleCancelReason} />
-          ) : (
-            <View className="flex-row gap-2">
-              <View className="flex-1">
-                <Button
-                  label={t('preview.regenerate')}
-                  variant="secondary"
-                  size="small"
-                  isLoading={isRegenerating}
-                  onPress={handleAskReason}
-                />
-              </View>
-              <View className="flex-1">
-                <Button
-                  label={t('preview.discard')}
-                  variant="ghost"
-                  size="small"
-                  onPress={handleDiscard}
-                />
-              </View>
+          <View className="flex-row gap-2">
+            <View className="flex-1">
+              <Button
+                label={t('preview.regenerate')}
+                variant="secondary"
+                size="small"
+                isLoading={isRegenerating}
+                onPress={handleAskReason}
+              />
             </View>
-          )}
+            <View className="flex-1">
+              <Button
+                label={t('preview.discard')}
+                variant="ghost"
+                size="small"
+                onPress={handleDiscard}
+              />
+            </View>
+          </View>
+
+          <ReasonPicker
+            visible={isPickingReason}
+            onPick={handlePickReason}
+            onCancel={handleCancelReason}
+          />
         </View>
       </Card>
     );

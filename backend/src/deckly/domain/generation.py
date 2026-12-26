@@ -31,7 +31,7 @@ class GenerationFingerprint:
     topic: str
     language: str
     card_count: int
-    difficulty: Difficulty
+    difficulty: Difficulty | None
     note_types: tuple[NoteType, ...]
     include_images: bool
     instructions: str | None
@@ -42,7 +42,7 @@ class DocumentGenerationFingerprint:
     document_id: UUID
     language: str
     card_count: int
-    difficulty: Difficulty
+    difficulty: Difficulty | None
     note_types: tuple[NoteType, ...]
     include_images: bool
     instructions: str | None
@@ -53,7 +53,7 @@ class RecordingGenerationFingerprint:
     document_id: UUID
     language: str
     card_count: int
-    difficulty: Difficulty
+    difficulty: Difficulty | None
     note_types: tuple[NoteType, ...]
     include_images: bool
     instructions: str | None
@@ -67,7 +67,7 @@ class GenerationRequest:
     topic: str | None
     language: str
     card_count: int
-    difficulty: Difficulty
+    difficulty: Difficulty | None
     note_types: tuple[NoteType, ...]
     include_images: bool
     instructions: str | None

@@ -1,6 +1,6 @@
 import { JOB_STATUS } from '@deckly/api-contract';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, View } from 'react-native';
 
@@ -12,10 +12,11 @@ import {
   useGenerationJob,
   useLongWait,
 } from '@/entities/generation';
+import { completeChatThreadBuildForJob, failChatThreadBuildForJob } from '@/features/chat-thread';
 import { useCancelGeneration } from '@/features/generate-deck';
 import { describeError } from '@/shared/api';
 import { ROUTE_PARAM, routes } from '@/shared/config';
-import { useLocale } from '@/shared/lib';
+import { detectLanguage, useGoBack, useLocale } from '@/shared/lib';
 import { EmptyState, Screen } from '@/shared/ui';
 
 import { GenerationLongWait } from './generation-long-wait';
@@ -37,15 +38,14 @@ export const GenerationScreen = () => {
   const { isLongWait, dismiss: handleKeepWaiting } = useLongWait(job);
   const hasRequestedCloseRef = useRef(false);
 
-  const handleClose = useCallback(() => {
-    router.back();
-  }, [router]);
+  const handleClose = useGoBack(routes.home());
 
   const handleSaved = useCallback(
     (deckId: string) => {
+      completeChatThreadBuildForJob(jobId, deckId);
       router.replace(routes.deckDetail(deckId));
     },
-    [router],
+    [jobId, router],
   );
 
   const handleCancel = useCallback(() => {
@@ -62,8 +62,15 @@ export const GenerationScreen = () => {
   }, [cancel, handleClose]);
 
   const failure = error === null ? null : describeError(error);
+  const isUnavailable = failure !== null && isFailureWorthReporting(failure, job);
 
-  if (failure !== null && isFailureWorthReporting(failure, job)) {
+  useEffect(() => {
+    if (isUnavailable) {
+      failChatThreadBuildForJob(jobId);
+    }
+  }, [isUnavailable, jobId]);
+
+  if (isUnavailable) {
     return (
       <Screen>
         <EmptyState
@@ -151,7 +158,7 @@ export const GenerationScreen = () => {
       deck={job.result.deck}
       initialNotes={job.result.notes}
       topic={job.result.deck.title}
-      language={locale}
+      language={detectLanguage(job.result.deck.title, locale)}
       onSaved={handleSaved}
       onDiscardAll={handleClose}
     />

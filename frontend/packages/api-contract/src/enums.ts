@@ -29,6 +29,8 @@ export const ARTICLE_URL_MAX_LENGTH = 2048;
 
 export const RECORDING_URL_MAX_LENGTH = 2048;
 
+export const INSTRUCTIONS_MAX_LENGTH = 500;
+
 export const DOCUMENT_CONTENT_TYPE = {
   PDF: 'application/pdf',
   PPTX: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',

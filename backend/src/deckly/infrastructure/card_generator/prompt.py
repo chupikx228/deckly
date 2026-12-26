@@ -41,6 +41,13 @@ DIFFICULTY_GUIDANCE: Mapping[Difficulty, str] = {
     Difficulty.INTERMEDIATE: "The main facts and how they relate, for someone with some background.",
     Difficulty.ADVANCED: "Details, exceptions and fine distinctions for someone who knows the basics.",
 }
+DEPTH_FROM_SUBJECT = (
+    "Depth: the request names no level, so take the depth from the subject itself. Pitch every note "
+    "where the request points: a subject named with its deeper parts, or asked for at an expert "
+    "level, calls for the internals, the trade-offs and the failure modes, while a subject named "
+    "plainly calls for the main facts. When the request points nowhere in particular, follow the depth "
+    "the source material is written at."
+)
 DOCUMENT_SUBJECT = (
     "Subject: the document the user uploaded, given as the source material. Cover what it teaches."
 )
@@ -73,6 +80,12 @@ def material_entry(number: int, entry: SourceMaterial) -> str:
     return f'<source number="{number}">\nTitle: {entry.source.title}\n\n{entry.text}\n</source>'
 
 
+def depth_line(request: GenerationRequest) -> str:
+    if request.difficulty is None:
+        return DEPTH_FROM_SUBJECT
+    return f"Difficulty: {request.difficulty}. {DIFFICULTY_GUIDANCE[request.difficulty]}"
+
+
 def user_prompt(
     request: GenerationRequest, material: Sequence[SourceMaterial], handlers: Sequence[PromptedNoteType]
 ) -> str:
@@ -80,7 +93,7 @@ def user_prompt(
     request_section = (
         f"{subject_line(request)}\n"
         f"Language (BCP 47 tag): {request.language}\n"
-        f"Difficulty: {request.difficulty}. {DIFFICULTY_GUIDANCE[request.difficulty]}\n"
+        f"{depth_line(request)}\n"
         f"Write up to {request.card_count} notes. Fewer is fine when the material supports fewer.\n"
         f"Use only these note types: {note_types}"
     )

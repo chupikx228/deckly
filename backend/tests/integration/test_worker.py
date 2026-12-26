@@ -45,6 +45,7 @@ from deckly.infrastructure.resilience import (
 )
 from deckly.infrastructure.result_cache import RedisResultCache
 from deckly.infrastructure.search.parser import CleaningSourceParser
+from deckly.infrastructure.search.planner import LlmQueryPlanner, PlannedQueryRetriever
 from deckly.infrastructure.search.retriever import WebSourceRetriever
 from deckly.worker.settings import (
     ENFORCE_JOB_RETENTION_KEY,
@@ -186,10 +187,14 @@ async def test_worker_startup_wires_the_web_source_retriever_and_parser(
     try:
         run = from_context(ctx, RUN_GENERATION_KEY, RunGeneration)
         retriever = from_context(ctx, SOURCE_RETRIEVER_KEY, WebSourceRetriever)
+        llm = from_context(ctx, LLM_CLIENT_KEY, ResilientLlmClient)
     finally:
         await shutdown(ctx)
 
-    assert run.retriever is retriever
+    assert isinstance(run.retriever, PlannedQueryRetriever)
+    assert run.retriever.inner is retriever
+    assert isinstance(run.retriever.planner, LlmQueryPlanner)
+    assert run.retriever.planner.llm is llm
     assert isinstance(run.parser, CleaningSourceParser)
     assert run.parser.max_characters == settings.providers.search_max_source_characters
 

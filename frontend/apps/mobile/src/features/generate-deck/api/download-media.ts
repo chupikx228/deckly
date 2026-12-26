@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { db, media } from '@/shared/db';
+import { isHttpUrl } from '@/shared/lib';
 
 import type { PendingMedia } from './import-deck';
 
@@ -50,6 +51,10 @@ const withTimeout = async <T>(operation: Promise<T>): Promise<T> => {
 };
 
 const storeOne = async (item: PendingMedia, directory: Directory): Promise<boolean> => {
+  if (!isHttpUrl(item.remoteUrl)) {
+    return false;
+  }
+
   const target = new File(directory, toFileName(item.id, item.remoteUrl));
 
   try {

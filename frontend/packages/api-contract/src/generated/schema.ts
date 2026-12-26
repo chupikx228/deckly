@@ -263,6 +263,7 @@ export interface components {
             language: string;
             /** @description A target, not a guarantee. Fewer notes may be returned. Must be a plain JSON integer literal; 1e2 and 40.0 are rejected. */
             cardCount: number;
+            /** @description Optional, and with no default. Leave it out and the depth is taken from the subject itself: a topic naming its deeper parts, or asking for an expert level, is written at that depth, and one naming a subject plainly is written at the depth of the source material. Send a value only to pin the level regardless of how the topic is worded. Must not be null when present; leave the field out instead. */
             difficulty?: components["schemas"]["Difficulty"];
             /**
              * @description A note type this server cannot generate is rejected with VALIDATION_FAILED, even though it is in the enum. image_occlusion is such a type on a server with no vision provider configured.

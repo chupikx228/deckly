@@ -1,0 +1,37 @@
+appId: com.deckly.mobile
+name: A link waits above the composer and is sent with a note
+tags:
+  - chat
+  - attachment
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Attach a document, link or recording'
+- extendedWaitUntil:
+    visible: 'Link'
+    timeout: 10000
+- tapOn: 'Link'
+
+- extendedWaitUntil:
+    visible: 'Article link'
+    timeout: 10000
+- tapOn: 'Article link'
+- inputText: 'https://en.wikipedia.org/wiki/Traffic_sign'
+- tapOn: 'Continue'
+
+- extendedWaitUntil:
+    visible: 'en.wikipedia.org'
+    timeout: 20000
+- assertVisible: 'Remove attachment'
+- assertVisible: 'Message'
+
+- tapOn: 'Message'
+- inputText: 'focus on priority signs'
+- tapOn: 'Send'
+
+- extendedWaitUntil:
+    visible: 'Check the settings.*'
+    timeout: 15000
+- assertVisible: 'focus on priority signs'
+- assertNotVisible: 'Remove attachment'
+- assertVisible: 'Message'

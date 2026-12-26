@@ -1,0 +1,49 @@
+appId: com.deckly.mobile
+name: A type-in card takes an answer and says it did not match
+tags:
+  - decks
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/manual-deck.yaml
+
+- tapOn: 'Add a card'
+- extendedWaitUntil:
+    visible: 'New card'
+    timeout: 10000
+
+- tapOn: 'Card type: .*'
+- extendedWaitUntil:
+    visible: 'Type the answer, .*'
+    timeout: 10000
+- tapOn: 'Type the answer, .*'
+- assertVisible: 'Card type: Type the answer'
+
+- tapOn: 'dog'
+- inputText: 'Which bone forms the forehead?'
+- tapOn: 'собака'
+- inputText: 'Frontal bone'
+
+- assertVisible: 'Makes 1 card'
+- tapOn: 'Save'
+
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 15000
+
+- tapOn: 'Study'
+- extendedWaitUntil:
+    visible: 'Which bone forms the forehead?'
+    timeout: 15000
+- assertVisible: 'Type your answer'
+- assertVisible: 'Show answer'
+
+- tapOn: 'Type your answer'
+- inputText: 'Forehead bone'
+- tapOn: 'Show answer'
+
+- extendedWaitUntil:
+    visible: 'Does not match the answer'
+    timeout: 10000
+- assertVisible: 'Frontal bone'
+- assertVisible: 'Good, .*'

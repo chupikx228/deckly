@@ -1,0 +1,21 @@
+{
+  "type": "widget",
+  "name": "DecklyWidget",
+  "displayName": "Deckly",
+  "icon": "../../assets/icon.png",
+  "deploymentTarget": "17.0",
+  "frameworks": ["SwiftUI", "WidgetKit"],
+  "colors": {
+    "$accent": {
+      "color": "#5B4BF7",
+      "darkColor": "#8A84FF"
+    },
+    "$widgetBackground": {
+      "color": "#FFFFFF",
+      "darkColor": "#1C1D24"
+    }
+  },
+  "entitlements": {
+    "com.apple.security.application-groups": ["group.com.deckly.mobile"]
+  }
+}

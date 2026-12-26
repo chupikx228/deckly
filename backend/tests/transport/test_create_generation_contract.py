@@ -317,10 +317,25 @@ def test_defaults_are_applied_to_the_stored_request() -> None:
     body = post(build_client(harness), MINIMAL).json()
 
     stored = harness.store.requests[UUID(body["jobId"])]
-    assert stored.difficulty == "intermediate"
     assert stored.note_types == ("basic",)
     assert stored.include_images is False
     assert stored.instructions is None
+
+
+def test_an_omitted_difficulty_is_stored_as_none_rather_than_a_level() -> None:
+    harness = Harness()
+
+    body = post(build_client(harness), MINIMAL).json()
+
+    assert harness.store.requests[UUID(body["jobId"])].difficulty is None
+
+
+def test_a_spelled_out_difficulty_is_stored_as_given() -> None:
+    harness = Harness()
+
+    body = post(build_client(harness), with_(difficulty="advanced")).json()
+
+    assert harness.store.requests[UUID(body["jobId"])].difficulty == "advanced"
 
 
 def test_created_job_is_queued_with_an_offset_timestamp_and_a_quota() -> None:
@@ -471,7 +486,7 @@ def test_replaying_the_same_key_for_the_same_client_returns_the_same_job() -> No
 
 EQUIVALENT_REPLAYS: dict[str, dict[str, object]] = {
     "fields reordered": {"cardCount": 40, "language": "ru", "topic": "Road signs"},
-    "defaults spelled out": with_(difficulty="intermediate", noteTypes=["basic"], includeImages=False),
+    "defaults spelled out": with_(noteTypes=["basic"], includeImages=False),
     "topic padded with whitespace": with_(topic="  Road signs\n"),
 }
 

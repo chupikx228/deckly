@@ -1,4 +1,4 @@
-export { useDueCardCount } from './api/use-cards';
+export { useCardsDueTomorrow, useCardsDueTomorrowTotal } from './api/use-cards';
 export { createNewCard, type NewCardInput } from './model/create-card';
 export { diffCardOrdinals, type CardOrdinalDiff } from './model/sync-cards';
 export { scheduler } from './model/scheduler';

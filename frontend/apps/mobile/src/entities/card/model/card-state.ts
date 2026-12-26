@@ -1,7 +1,7 @@
 import type { Rating, SchedulerCardState, SchedulerResult } from '@deckly/srs';
 
 import type { CardInsert, CardRow, ReviewInsert } from '@/shared/db';
-import { createId } from '@/shared/lib';
+import { createId, toDayKey } from '@/shared/lib';
 
 import { scheduler } from './scheduler';
 
@@ -48,6 +48,7 @@ export const toReviewInsert = (
   lastElapsedDays: result.log.lastElapsedDays,
   scheduledDays: result.log.scheduledDays,
   reviewedAt: result.log.reviewedAt,
+  dayKey: toDayKey(result.log.reviewedAt),
   durationMs,
 });
 

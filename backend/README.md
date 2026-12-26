@@ -236,8 +236,25 @@ regenerate limiter. `GET /v1/health` instead reports `degraded` and leaves the q
 
 ## Sources
 
-`infrastructure/search/` implements the `SourceRetriever` and `SourceParser` ports. The retriever
-makes one Tavily `POST /search` per job (raw `httpx2`, `DECKLY_PROVIDER_SEARCH_*`) for the topic,
+`infrastructure/search/` implements the `SourceRetriever` and `SourceParser` ports.
+
+What a job searches for is not what the user typed. A topic arrives in the user's own words and
+usually wraps the subject in a request, a level, a format or a count ("I need senior-level React
+questions"), and a search for that whole sentence finds pages about the wrapping rather than the
+subject: a Russian request naming a "React developer" returns real-estate marketing, because
+"девелопер" is a property developer. `PlannedQueryRetriever` therefore asks the card-generation
+model, through `LlmQueryPlanner`, to turn the topic into one search query before the search runs,
+and hands the inner retriever that query in place of the topic. Only the search sees it: the
+parser, the moderator and the card generator still work from the topic the user wrote, so the
+cards stay about what was asked for.
+
+Planning is best-effort and never fails a job. A refusal, an unparseable reply, a reply carrying
+no usable `query`, or any `LlmError` falls back to searching the topic verbatim, which is what the
+backend did before. The planned query is stripped of unstorable characters, collapsed to single
+spaces and capped at 200 characters. Neither the topic nor the query is logged: `search_query_planned`
+carries the query's length, and `search_query_not_planned` carries the reason.
+
+The retriever makes one Tavily `POST /search` per job (raw `httpx2`, `DECKLY_PROVIDER_SEARCH_*`),
 asking for the page text Tavily has already extracted (`include_raw_content: "text"`), so the
 worker never fetches arbitrary URLs itself. The request language is passed as a ranking hint only
 when its primary subtag is a two-letter ISO 639-1 code. Each result becomes a page whose `Source`
@@ -349,6 +366,15 @@ kills the job first and it ends `GENERATION_FAILED` instead, and keep
 large deck is cut at the token limit and its complete notes are kept rather than lost to a
 timeout.
 
+`difficulty` is optional and has no default. Sent, it pins the level and the prompt carries that
+level's guidance. Left out, the prompt carries a depth rule instead: take the depth from the
+subject, writing the internals, trade-offs and failure modes when the topic names its deeper parts
+or asks for an expert level, and following the source material's own depth when the topic points
+nowhere in particular. The field used to default to `intermediate` at the transport, which meant
+every deck from a client that did not ask was explicitly told to stay mid-level, however the user
+worded the topic. Sending an explicit `null` is still rejected: leave the field out instead. The
+job row's `difficulty` column is nullable from revision `a1c73f5d20be`.
+
 A slow oversized request is not a sign the provider is down, so the breaker does not treat its
 timeouts like a small request's. The expected output of a request is estimated from its
 `cardCount`, at 100 tokens per note plus 100 for the deck (`card_generator/prompt.py`). A request
@@ -370,7 +396,11 @@ told apart from a slow reply, so for an oversized request it is not counted eith
 `POST /v1/notes/regenerate` runs in the API process, synchronously: no job, no queue, nothing
 cached or stored. `application/regeneration.py` checks the client's regeneration budget, runs one
 web search for the topic, parses it with the same `CleaningSourceParser` as a job, and asks the
-model for one note of the requested type (`card_generator/regenerator.py`). The rejection
+model for one note of the requested type (`card_generator/regenerator.py`). This path searches the
+topic verbatim: query planning costs a model call, and this endpoint answers inside a budget the
+settings validate call by call, so the plain retriever is wired here and the planned one only in
+the worker. The topic a regeneration carries is the deck's, already narrowed by the job that wrote
+it, not a fresh sentence from the user. The rejection
 `reason` picks a line of guidance in the prompt; the rejected note's fields are shown to the model
 as JSON data, cut at 2000 characters, with `<` and `>` escaped so they cannot open or close a
 prompt block, and NUL and lone surrogates stripped like the rest of the prompt. The reply goes

@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+import { WidgetSyncHost } from '@/features/widget-sync';
 import { SCREEN, SCREEN_REGISTRY, toStackRouteName, type ScreenId } from '@/shared/config';
 
 import { AppProviders } from '../providers';
@@ -26,6 +27,7 @@ export const RootLayout = () => (
         />
       ))}
     </Stack>
+    <WidgetSyncHost />
     <AnimatedSplash />
   </AppProviders>
 );

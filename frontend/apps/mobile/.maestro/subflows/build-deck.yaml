@@ -1,0 +1,12 @@
+appId: com.deckly.mobile
+---
+- runFlow:
+    file: build-to-review.yaml
+    env:
+      TOPIC: ${TOPIC}
+      CARD_COUNT: ${CARD_COUNT}
+- tapOn: 'Save deck'
+- extendedWaitUntil:
+    visible: 'Study'
+    timeout: 30000
+- assertVisible: '${TOPIC}'

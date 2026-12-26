@@ -1,0 +1,24 @@
+appId: com.deckly.mobile
+name: Leaving the review screen saves nothing
+tags:
+  - generation
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow:
+    file: ../subflows/build-to-review.yaml
+    env:
+      TOPIC: 'Road signs'
+      CARD_COUNT: '10'
+
+- tapOn: 'Close'
+
+- extendedWaitUntil:
+    visible: 'Message'
+    timeout: 15000
+- assertVisible: 'Send'
+
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'No decks yet'
+    timeout: 15000

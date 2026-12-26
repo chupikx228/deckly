@@ -1,0 +1,35 @@
+appId: com.deckly.mobile
+name: Stopping a build leaves no deck behind
+tags:
+  - chat
+  - regression
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Message'
+- inputText: 'Road signs'
+- hideKeyboard
+- tapOn: 'Send'
+
+- extendedWaitUntil:
+    visible: 'Check the settings.*'
+    timeout: 15000
+- tapOn:
+    text: 'Build .* cards'
+
+- extendedWaitUntil:
+    visible: 'Stop building'
+    timeout: 15000
+- tapOn: 'Stop building'
+
+- extendedWaitUntil:
+    visible: 'Building stopped.'
+    timeout: 15000
+- assertVisible: 'Build again'
+- assertNotVisible: 'Stop building'
+- assertNotVisible: 'The deck is ready for review'
+
+- tapOn: 'Decks'
+- extendedWaitUntil:
+    visible: 'No decks yet'
+    timeout: 15000

@@ -22,6 +22,8 @@ export const I18N_NAMESPACE = {
   GENERATION: 'generation',
   PROFILE: 'profile',
   ERRORS: 'errors',
+  CHAT: 'chat',
+  STREAK: 'streak',
 } as const;
 
 export type I18nNamespace = (typeof I18N_NAMESPACE)[keyof typeof I18N_NAMESPACE];
@@ -36,6 +38,8 @@ export const I18N_NAMESPACES: readonly I18nNamespace[] = [
   I18N_NAMESPACE.GENERATION,
   I18N_NAMESPACE.PROFILE,
   I18N_NAMESPACE.ERRORS,
+  I18N_NAMESPACE.CHAT,
+  I18N_NAMESPACE.STREAK,
 ];
 
 export const isSupportedLocale = (value: string): value is Locale =>

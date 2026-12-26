@@ -1,18 +1,19 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing,
   ReduceMotion,
   type SharedValue,
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
+  withSpring,
 } from 'react-native-reanimated';
+
+import { MOTION } from '@/shared/config';
 
 import { Text } from './text';
 
 const TRACK_PADDING = 4;
-const SLIDE_DURATION_MS = 240;
 
 export interface SegmentedOption<Value extends string> {
   readonly value: Value;
@@ -53,7 +54,7 @@ const Segment = ({ label, index, segmentWidth, translateX, selected, onSelect }:
       className="flex-1 items-center justify-center py-2.5"
     >
       <View className="items-center justify-center">
-        <Text variant="label" className="text-primary" style={styles.tabularNums}>
+        <Text variant="subheadline" className="text-primary" style={styles.tabularNums}>
           {label}
         </Text>
         <Animated.View
@@ -61,7 +62,11 @@ const Segment = ({ label, index, segmentWidth, translateX, selected, onSelect }:
           className="absolute inset-0 items-center justify-center"
           style={overlayStyle}
         >
-          <Text variant="label" className="text-primary-foreground" style={styles.tabularNums}>
+          <Text
+            variant="subheadline"
+            className="text-primary-foreground"
+            style={styles.tabularNums}
+          >
             {label}
           </Text>
         </Animated.View>
@@ -98,9 +103,8 @@ export const SegmentedControl = <Value extends string>({
       return;
     }
 
-    translateX.value = withTiming(target, {
-      duration: SLIDE_DURATION_MS,
-      easing: Easing.out(Easing.cubic),
+    translateX.value = withSpring(target, {
+      ...MOTION.SLIDE,
       reduceMotion: ReduceMotion.System,
     });
   }, [segmentWidth, selectedIndex, trackWidth, translateX]);
@@ -114,11 +118,11 @@ export const SegmentedControl = <Value extends string>({
   };
 
   return (
-    <View onLayout={handleLayout} className="flex-row rounded-2xl bg-primary-soft p-1">
+    <View onLayout={handleLayout} className="flex-row rounded-card bg-primary-soft p-1">
       {segmentWidth > 0 ? (
         <Animated.View
           pointerEvents="none"
-          className="absolute rounded-xl bg-primary"
+          className="absolute rounded-[17px] bg-primary"
           style={[
             { top: TRACK_PADDING, bottom: TRACK_PADDING, left: TRACK_PADDING, width: segmentWidth },
             thumbStyle,
@@ -135,6 +139,10 @@ export const SegmentedControl = <Value extends string>({
           translateX={translateX}
           selected={option.value === value}
           onSelect={() => {
+            if (option.value !== value) {
+              void Haptics.selectionAsync();
+            }
+
             onChange(option.value);
           }}
         />

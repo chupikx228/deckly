@@ -2,7 +2,6 @@ import { ROUTE, type RoutePattern } from './routes';
 
 export const SCREEN = {
   HOME: 'home',
-  CREATE: 'create',
   DECKS: 'decks',
   PROFILE: 'profile',
   DECK_DETAIL: 'deck-detail',
@@ -10,6 +9,7 @@ export const SCREEN = {
   GENERATION: 'generation',
   STUDY: 'study',
   SESSION_SUMMARY: 'session-summary',
+  STREAK: 'streak',
   SETTINGS: 'settings',
   NOT_FOUND: 'not-found',
 } as const;
@@ -18,7 +18,7 @@ export type ScreenId = (typeof SCREEN)[keyof typeof SCREEN];
 
 export type NavigationTitleKey = `navigation:${string}`;
 
-export type TabIconName = 'home' | 'sparkles' | 'layers' | 'user';
+export type TabIconName = 'home' | 'layers' | 'user';
 
 export interface ScreenDescriptor {
   readonly id: ScreenId;
@@ -33,13 +33,6 @@ export const SCREEN_REGISTRY: Readonly<Record<ScreenId, ScreenDescriptor>> = {
     id: SCREEN.HOME,
     pattern: ROUTE.HOME,
     titleKey: 'navigation:screens.home',
-    presentation: 'card',
-    hidesTabBar: false,
-  },
-  [SCREEN.CREATE]: {
-    id: SCREEN.CREATE,
-    pattern: ROUTE.CREATE,
-    titleKey: 'navigation:screens.create',
     presentation: 'card',
     hidesTabBar: false,
   },
@@ -68,7 +61,7 @@ export const SCREEN_REGISTRY: Readonly<Record<ScreenId, ScreenDescriptor>> = {
     id: SCREEN.NOTE_EDITOR,
     pattern: ROUTE.NOTE_EDITOR,
     titleKey: 'navigation:screens.noteEditor',
-    presentation: 'modal',
+    presentation: 'card',
     hidesTabBar: true,
   },
   [SCREEN.GENERATION]: {
@@ -92,6 +85,13 @@ export const SCREEN_REGISTRY: Readonly<Record<ScreenId, ScreenDescriptor>> = {
     presentation: 'fullScreenModal',
     hidesTabBar: true,
   },
+  [SCREEN.STREAK]: {
+    id: SCREEN.STREAK,
+    pattern: ROUTE.STREAK,
+    titleKey: 'navigation:screens.streak',
+    presentation: 'fullScreenModal',
+    hidesTabBar: true,
+  },
   [SCREEN.SETTINGS]: {
     id: SCREEN.SETTINGS,
     pattern: ROUTE.SETTINGS,
@@ -108,7 +108,7 @@ export const SCREEN_REGISTRY: Readonly<Record<ScreenId, ScreenDescriptor>> = {
   },
 };
 
-export const TAB_ORDER = [SCREEN.HOME, SCREEN.CREATE, SCREEN.DECKS, SCREEN.PROFILE] as const;
+export const TAB_ORDER = [SCREEN.HOME, SCREEN.DECKS, SCREEN.PROFILE] as const;
 
 export type TabScreenId = (typeof TAB_ORDER)[number];
 
@@ -125,12 +125,6 @@ export const TAB_REGISTRY: Readonly<Record<TabScreenId, TabDescriptor>> = {
     pattern: ROUTE.HOME,
     routeName: 'index',
     icon: 'home',
-  },
-  [SCREEN.CREATE]: {
-    id: SCREEN.CREATE,
-    pattern: ROUTE.CREATE,
-    routeName: 'create',
-    icon: 'sparkles',
   },
   [SCREEN.DECKS]: {
     id: SCREEN.DECKS,
@@ -150,4 +144,10 @@ export const TABS: readonly TabDescriptor[] = TAB_ORDER.map((id) => TAB_REGISTRY
 
 export const getScreenDescriptor = (id: ScreenId): ScreenDescriptor => SCREEN_REGISTRY[id];
 
-export const toStackRouteName = (pattern: RoutePattern): string => pattern.replace(/^\//, '');
+const DIRECTORY_INDEX_ROUTES: readonly RoutePattern[] = [ROUTE.DECK_DETAIL, ROUTE.STUDY];
+
+export const toStackRouteName = (pattern: RoutePattern): string => {
+  const name = pattern.replace(/^\//, '');
+
+  return DIRECTORY_INDEX_ROUTES.includes(pattern) ? `${name}/index` : name;
+};

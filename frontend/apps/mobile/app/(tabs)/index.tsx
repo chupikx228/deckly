@@ -1,1 +1,1 @@
-export { HomeScreen as default } from '@/screens/home';
+export { ChatScreen as default } from '@/screens/chat';

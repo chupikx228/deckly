@@ -10,12 +10,14 @@
     "prebuild": "expo prebuild --clean",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "./.maestro/run.sh"
   },
   "dependencies": {
     "@deckly/api-contract": "workspace:*",
     "@deckly/srs": "workspace:*",
     "@expo/vector-icons": "^15.0.3",
+    "@formatjs/intl-pluralrules": "^7.2.1",
     "@shopify/flash-list": "2.0.2",
     "@tanstack/react-query": "^5.101.4",
     "drizzle-orm": "^0.45.2",
@@ -51,6 +53,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@bacons/apple-targets": "^5.0.0",
     "@types/react": "~19.1.17",
     "babel-plugin-inline-import": "^3.0.0",
     "drizzle-kit": "^0.31.10",

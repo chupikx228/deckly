@@ -1,0 +1,25 @@
+appId: com.deckly.mobile
+name: A link that is not an article is refused in the sheet
+tags:
+  - chat
+  - attachment
+  - validation
+---
+- runFlow: ../subflows/launch-fresh.yaml
+
+- tapOn: 'Attach a document, link or recording'
+- extendedWaitUntil:
+    visible: 'Link'
+    timeout: 10000
+- tapOn: 'Link'
+- extendedWaitUntil:
+    visible: 'Article link'
+    timeout: 10000
+- tapOn: 'Article link'
+- inputText: 'not a link at all'
+- tapOn: 'Continue'
+
+- extendedWaitUntil:
+    visible: "That doesn't look like an article or recording link"
+    timeout: 10000
+- assertVisible: 'Continue'

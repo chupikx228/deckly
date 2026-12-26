@@ -3,6 +3,7 @@ import type { StateStorage } from 'zustand/middleware';
 
 export const STORAGE_KEY = {
   SETTINGS: 'settings',
+  STREAK_CELEBRATED: 'streak-celebrated',
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEY)[keyof typeof STORAGE_KEY];

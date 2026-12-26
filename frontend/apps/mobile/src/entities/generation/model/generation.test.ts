@@ -21,6 +21,7 @@ import {
   getRequestErrorTitleKey,
   isFailureWorthReporting,
   isGenerationTimedOut,
+  toProgressPercent,
 } from './generation';
 
 const START = Date.UTC(2026, 7, 14, 10, 0, 0);
@@ -184,5 +185,25 @@ describe('ERROR_CODE_MESSAGE_KEY', () => {
     for (const key of Object.values(ERROR_CODE_MESSAGE_KEY)) {
       expect(typeof resolveKey(bundle, key)).toBe('string');
     }
+  });
+});
+
+describe('toProgressPercent', () => {
+  it('maps the ends of the range to whole percents', () => {
+    expect(toProgressPercent(0)).toBe(0);
+    expect(toProgressPercent(1)).toBe(100);
+  });
+
+  it('rounds to the nearest percent', () => {
+    expect(toProgressPercent(0.384)).toBe(38);
+    expect(toProgressPercent(0.385)).toBe(39);
+  });
+
+  it('reports a job that is nearly done as under a hundred', () => {
+    expect(toProgressPercent(0.994)).toBe(99);
+  });
+
+  it('rounds a sliver of progress up off zero', () => {
+    expect(toProgressPercent(0.005)).toBe(1);
   });
 });

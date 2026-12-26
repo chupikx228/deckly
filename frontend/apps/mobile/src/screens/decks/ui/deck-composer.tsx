@@ -1,30 +1,51 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { createDeck } from '@/features/edit-deck';
 import { Button, Card, TextField } from '@/shared/ui';
 
+export interface DeckDraft {
+  readonly title: string;
+  readonly description: string;
+}
+
+export const EMPTY_DECK_DRAFT: DeckDraft = { title: '', description: '' };
+
 export interface DeckComposerProps {
+  draft: DeckDraft;
+  onChange: (draft: DeckDraft) => void;
   onCreated: (deckId: string) => void;
   onCancel: () => void;
 }
 
-export const DeckComposer = ({ onCreated, onCancel }: DeckComposerProps) => {
+export const DeckComposer = ({ draft, onChange, onCreated, onCancel }: DeckComposerProps) => {
   const { t } = useTranslation('deck');
   const { t: tCommon } = useTranslation('common');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
 
-  const canSubmit = title.trim().length > 0;
+  const canSubmit = draft.title.trim().length > 0;
+
+  const setTitle = useCallback(
+    (title: string) => {
+      onChange({ ...draft, title });
+    },
+    [draft, onChange],
+  );
+
+  const setDescription = useCallback(
+    (description: string) => {
+      onChange({ ...draft, description });
+    },
+    [draft, onChange],
+  );
 
   const handleCreate = useCallback(() => {
     if (!canSubmit) {
       return;
     }
 
-    onCreated(createDeck({ title, description: description.trim() || null }));
-  }, [canSubmit, description, onCreated, title]);
+    onCreated(createDeck({ title: draft.title, description: draft.description.trim() || null }));
+  }, [canSubmit, draft, onCreated]);
 
   return (
     <Card>
@@ -32,7 +53,7 @@ export const DeckComposer = ({ onCreated, onCancel }: DeckComposerProps) => {
         <TextField
           label={t('form.titleLabel')}
           placeholder={t('form.titlePlaceholder')}
-          value={title}
+          value={draft.title}
           autoFocus
           onChangeText={setTitle}
         />
@@ -40,7 +61,7 @@ export const DeckComposer = ({ onCreated, onCancel }: DeckComposerProps) => {
         <TextField
           label={t('form.descriptionLabel')}
           placeholder={t('form.descriptionPlaceholder')}
-          value={description}
+          value={draft.description}
           onChangeText={setDescription}
         />
 

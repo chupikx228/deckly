@@ -20,8 +20,14 @@ export {
   type CardFaces,
   type CardFaceKind,
   type TextCardFaces,
+  type TypeInCardFaces,
+  type ChoiceCardFaces,
   type OcclusionCardFaces,
 } from './model/card-templates';
+
+export { toQuestionPreview, type NoteQuestionSource } from './model/question-preview';
+
+export { isAnswerMatch } from './model/answer-match';
 
 export {
   parseClozeDeletions,
@@ -37,6 +43,8 @@ export {
   type ClozeError,
 } from './model/cloze';
 
-export { useNotesInDeck, useNote } from './api/use-notes';
+export { useNotesInDeck, useNote, useFirstNoteByDeck } from './api/use-notes';
 
 export { NotePreview, type NotePreviewProps } from './ui/note-preview';
+
+export { SourceCitation, type SourceCitationProps } from './ui/source-citation';
