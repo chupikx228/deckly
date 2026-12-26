@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   ARTICLE_URL_MAX_LENGTH,
+  INSTRUCTIONS_MAX_LENGTH,
   DIFFICULTY,
   DOCUMENT_CONTENT_TYPE,
   DOCUMENT_UNIT,
@@ -188,7 +189,7 @@ export const generationRequestSchema = z
     difficulty: difficultySchema.optional(),
     noteTypes: z.array(noteTypeSchema).min(1).optional(),
     includeImages: z.boolean().optional(),
-    instructions: z.string().max(500).optional(),
+    instructions: z.string().max(INSTRUCTIONS_MAX_LENGTH).optional(),
   })
   .refine((request) => (request.topic === undefined) !== (request.documentId === undefined));
 
