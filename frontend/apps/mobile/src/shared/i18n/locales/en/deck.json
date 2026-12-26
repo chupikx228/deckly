@@ -4,9 +4,17 @@
     "dueCount_other": "{{count}} cards due",
     "totalCount_one": "{{count}} card",
     "totalCount_other": "{{count}} cards",
+    "countShort_one": "{{count}} card",
+    "countShort_other": "{{count}} cards",
     "noneDue": "Nothing due today",
     "noneDueHint": "Add a deck to see reviews here",
-    "lastStudied": "Last studied {{date}}"
+    "lastStudied": "Last studied {{date}}",
+    "manualSuffix": "{{total}}, manual",
+    "sourceManual": "Your own deck",
+    "sourceAi": "Built by AI",
+    "noCards": "Empty for now",
+    "openDeck": "Open deck “{{title}}”",
+    "openChat": "Open the chat for “{{title}}”"
   },
   "actions": {
     "study": "Study",
@@ -15,7 +23,8 @@
     "rename": "Rename",
     "archive": "Archive",
     "deleteNote": "Delete card",
-    "deleteDeck": "Delete deck"
+    "deleteDeck": "Delete deck",
+    "createDeckManual": "New deck by hand"
   },
   "empty": {
     "title": "No decks yet",
@@ -23,10 +32,17 @@
     "notesTitle": "This deck is empty",
     "notesDescription": "Add your first card to get started."
   },
+  "missing": {
+    "title": "Deck not found",
+    "description": "It may have been deleted."
+  },
   "list": {
-    "recent": "Recent",
     "all": "All decks",
-    "searchPlaceholder": "Search decks"
+    "searchPlaceholder": "Search decks",
+    "search": "Search decks",
+    "nothingFound": "Nothing found",
+    "closeSearch": "Close search",
+    "nothingFoundDescription": "Try another name."
   },
   "form": {
     "titleLabel": "Deck name",
@@ -37,26 +53,29 @@
   },
   "note": {
     "invalid": "This card could not be read",
-    "frontLabel": "Front",
+    "frontLabel": "Question",
     "frontPlaceholder": "dog",
-    "backLabel": "Back",
+    "backLabel": "Answer",
     "backPlaceholder": "собака",
     "textLabel": "Text with blanks",
     "textPlaceholder": "Humans landed on the moon in {{example}}",
-    "extraLabel": "Extra",
-    "extraPlaceholder": "Optional context shown with the answer",
+    "extraLabel": "Explanation, if needed",
+    "extraPlaceholder": "A short note under the answer",
     "clozeHelp": "Wrap what should be hidden in {{syntax}}. Each number becomes its own card.",
     "clozeInvalid": "Add at least one blank, numbered from 1 with no gaps.",
     "typeLabel": "Card type",
     "cardCount_one": "Makes {{count}} card",
     "cardCount_other": "Makes {{count}} cards",
     "newTitle": "New card",
-    "editTitle": "Edit card",
+    "editTitle": "Card",
     "typeHintBasic": "One card, front to back",
     "typeHintReversed": "Two cards, one in each direction",
+    "typeHintTypeIn": "Type the answer yourself",
     "typeHintCloze": "One card for every blank you mark",
-    "previewLabel": "Preview",
-    "previewEmpty": "Fill in the fields and the card will appear here"
+    "typeHintOcclusion": "Regions of a picture, hidden one at a time",
+    "previewLabel": "How it will look",
+    "previewEmpty": "Fill in the fields and the card will appear here",
+    "typeHint": "“Both ways” turns the note into two cards, each on its own schedule."
   },
   "deleteConfirm": {
     "title": "Delete this deck?",
