@@ -8,6 +8,7 @@ web-build/
 
 ios/
 android/
+!frontend/apps/mobile/modules/*/ios/
 
 *.log
 npm-debug.*
