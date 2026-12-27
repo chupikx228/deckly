@@ -187,8 +187,9 @@ moves on every read. With UTC days, `resetsAt` is always the next 00:00Z, a 429'
 `retryAfterSeconds` counts down to it, and every read agrees. The cost, already accepted for
 regenerate, is that a client can start up to twice the limit across midnight.
 
-**Reserving.** A Lua script checks both counters and increments both only if neither is at its
-limit, so concurrent requests cannot overshoot and a refused request uses nothing. Each counter
+**Reserving.** One Lua script (`RESERVE_SCRIPT` in `infrastructure/rate_limit.py`, shared by every
+limiter) checks all the counters it is given and increments them only if none is at its limit, so
+concurrent requests cannot overshoot and a refused request uses nothing. Each counter
 expires a day after its last increment, by which time its window is over. `CreateGeneration`
 first looks the `Idempotency-Key` up (`JobStore.find`). A replay returns its job and the current
 quota without reserving, so the retry that follows a lost `202` gets its job back even when that
@@ -596,7 +597,7 @@ separate from the job quota: `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW` (30) p
 because a client chooses that id itself, `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW`
 (120) per network address, both over `DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`. Startup fails
 if the address limit is below the client one. The address is the same one the job quota counts
-(see "Quota"). One Lua script, the job quota's, checks both counters and spends only when both
+(see "Quota"). The shared Lua script checks both counters and spends only when both
 pass, so retrying a rejected call cannot use up an address that others share. Rejections are
 counted as `note_regeneration` or `note_regeneration_address`. If Redis cannot be reached,
 regeneration fails closed with 503 rather than running unmetered.
@@ -610,7 +611,8 @@ the API process, synchronously and without state: no job, no cache, nothing stor
 1. **Size limits** (`ChatLimits`), in UTF-16 units. Over one is `413 CHAT_TURN_TOO_LARGE`, before Redis
    or any provider is touched.
 2. **Rate limit** (`infrastructure/chat/limiter.py`): fixed windows of 60 turns an hour per
-   `X-Client-Id` and 240 per network address, its own keys. Redis down or silent is a 503.
+   `X-Client-Id` and 240 per network address, its own keys. A refused turn spends neither counter.
+   Redis down or silent is a 503.
 3. **Request check** (`LlmChatModerator`) over the same document the model will be given: title, every
    turn, every note and hint. The model call starts only after it passes.
 4. **Model** (`LlmChatReviser`), one attempt.
@@ -1223,7 +1225,8 @@ and 50 per address per hour by default. Uploads exist to feed generations, which
 day, so 10 an hour leaves room for retries and wrong files while capping one client at 250 MB of
 upload bandwidth an hour (480 MiB if every upload is a full-size recording, which shares this
 budget). The address backstop shares the generation quota's bucketing (IPv6 /56).
-Both counters are incremented in one `MULTI`; a Redis that does not answer within
+The shared Lua script checks the client counter, then the address counter, and spends both only
+when both pass; a Redis that does not answer within
 `DECKLY_REDIS_CONNECT_TIMEOUT_SECONDS` fails the upload with `503`, like the generation quota.
 
 **Concurrency cap** (`infrastructure/upload_gate.py`,
@@ -2093,7 +2096,8 @@ printable left becomes the video id.
 
 **Its own, tighter budget**, separate from uploads: 5 fetches per client and 20 per address per hour,
 and **200 per hour for the whole server** (`DECKLY_LIMIT_RECORDING_URL_*`, keys
-`deckly:recording-url:*`, all three counted in one `MULTI`). Uploads are the client spending its own
+`deckly:recording-url:*`, checked in that order by the shared Lua script, which spends all three or
+none, so a refused fetch never uses up the server-wide ceiling). Uploads are the client spending its own
 bandwidth; a fetch is the server spending its bandwidth, CPU and a subprocess for anyone who asks,
 including for a request that is refused after the probe, and every fetch spends the server address's
 standing with YouTube, which is shared by every user. The server-wide ceiling is what protects that
@@ -2353,7 +2357,7 @@ files raised nothing and took at most 1 ms each, and 500 KiB of rules parses in 
 
 **Its own budget**, separate from uploads and from YouTube fetches: 10 per client, 30 per address and
 **500 per hour for the whole server** (`DECKLY_LIMIT_ARTICLE_URL_*`, keys `deckly:article-url:*`,
-counted in one `MULTI` by the same `RedisUrlFetchLimiter` as recordings, now taking its keys and
+counted all or nothing by the same `RedisUrlFetchLimiter` as recordings, now taking its keys and
 limit labels as configuration). Looser than YouTube's because a fetch is about a second and 50 MiB,
 not a 400 MiB subprocess, and spends no single platform's standing; still server-wide, because every
 fetch is the server's bandwidth on behalf of an anonymous client, and 500 an hour also bounds how

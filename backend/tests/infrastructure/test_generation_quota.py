@@ -6,11 +6,10 @@ from deckly.application.ports import Quota
 from deckly.infrastructure.quota import (
     QUOTA_WINDOW,
     address_bucket,
-    parse_reservation,
     parse_used,
     quota_from,
 )
-from deckly.infrastructure.rate_limit import seconds_until_window_end
+from deckly.infrastructure.rate_limit import parse_reservation, seconds_until_window_end
 
 DAY_START = datetime(2026, 8, 14, tzinfo=UTC)
 NEXT_DAY = DAY_START + QUOTA_WINDOW

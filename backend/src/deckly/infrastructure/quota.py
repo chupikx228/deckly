@@ -11,9 +11,11 @@ from deckly.application.exceptions import RateLimitedError, UpstreamUnavailableE
 from deckly.application.ports import Quota, Requester
 from deckly.infrastructure.observability.metrics import Metrics, RateLimit
 from deckly.infrastructure.rate_limit import (
+    ADMITTED,
+    RESERVE_SCRIPT,
     bounded_redis,
+    parse_reservation,
     record_rejection,
-    require_count,
     seconds_until_window_end,
     window_end,
     window_key,
@@ -25,29 +27,12 @@ CLIENT_KEY_PREFIX = "deckly:generation-quota:client"
 ADDRESS_KEY_PREFIX = "deckly:generation-quota:address"
 IPV6_BUCKET_PREFIX_LENGTH = 56
 
-ADMITTED = 0
 CLIENT_LIMIT_REACHED = 1
 ADDRESS_LIMIT_REACHED = 2
 REJECTIONS: Mapping[int, RateLimit] = {
     CLIENT_LIMIT_REACHED: RateLimit.GENERATION_CLIENT,
     ADDRESS_LIMIT_REACHED: RateLimit.GENERATION_ADDRESS,
 }
-RESERVATION_FIELDS = 2
-RESERVE_SCRIPT = """
-local client = tonumber(redis.call('GET', KEYS[1]) or '0')
-local address = tonumber(redis.call('GET', KEYS[2]) or '0')
-if client >= tonumber(ARGV[1]) then
-    return {1, client}
-end
-if address >= tonumber(ARGV[2]) then
-    return {2, client}
-end
-client = redis.call('INCR', KEYS[1])
-redis.call('INCR', KEYS[2])
-redis.call('EXPIRE', KEYS[1], ARGV[3])
-redis.call('EXPIRE', KEYS[2], ARGV[3])
-return {0, client}
-"""
 RELEASE_SCRIPT = """
 for _, key in ipairs(KEYS) do
     if tonumber(redis.call('GET', key) or '0') > 0 then
@@ -87,14 +72,6 @@ def address_key(address: str, now: datetime) -> str:
 
 def quota_from(limit: int, used: int, now: datetime) -> Quota:
     return Quota(limit=limit, remaining=max(0, limit - used), resets_at=window_end(now, QUOTA_WINDOW_SECONDS))
-
-
-def parse_reservation(answer: object) -> tuple[int, int]:
-    if not isinstance(answer, list) or len(answer) != RESERVATION_FIELDS:
-        message = f"redis answered the quota reservation with {answer!r}"
-        raise TypeError(message)
-    outcome, used = answer
-    return require_count(outcome, "EVALSHA"), require_count(used, "EVALSHA")
 
 
 def parse_used(answer: object) -> int:

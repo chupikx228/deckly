@@ -435,6 +435,9 @@ any similar endpoint later:
 
 - Rate-limit per `X-Client-Id`. Generation is expensive; one client must not exhaust the
   budget. Over the limit → `429 RATE_LIMITED` with `retryAfterSeconds`.
+- A refused call spends nothing. A budget with several counters (client, address, server) is checked
+  and spent by one atomic script, `RESERVE_SCRIPT` in `infrastructure/rate_limit.py`; a new limiter
+  uses it rather than incrementing its own counters.
 - `X-Client-Id` is an anonymous device id, not an identity — it is trivially spoofable. Use it
   for shaping, and add coarse IP-based limits as a backstop. Do not make security decisions on
   it alone.

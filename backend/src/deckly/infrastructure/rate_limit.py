@@ -13,6 +13,24 @@ from deckly.infrastructure.observability.metrics import Metrics, RateLimit
 logger = logging.getLogger(__name__)
 
 MIN_RETRY_AFTER_SECONDS = 1
+ADMITTED = 0
+RESERVATION_FIELDS = 2
+RESERVE_SCRIPT = """
+local counts = {}
+for index, key in ipairs(KEYS) do
+    counts[index] = tonumber(redis.call('GET', key) or '0')
+end
+for index, count in ipairs(counts) do
+    if count >= tonumber(ARGV[index]) then
+        return {index, counts[1]}
+    end
+end
+for index, key in ipairs(KEYS) do
+    counts[index] = redis.call('INCR', key)
+    redis.call('EXPIRE', key, ARGV[#KEYS + 1])
+end
+return {0, counts[1]}
+"""
 
 
 def window_index(now: datetime, window_seconds: int) -> int:
@@ -37,6 +55,14 @@ def require_count(answer: object, command: str) -> int:
         message = f"redis answered {command} with {type(answer).__name__}"
         raise TypeError(message)
     return answer
+
+
+def parse_reservation(answer: object) -> tuple[int, int]:
+    if not isinstance(answer, list) or len(answer) != RESERVATION_FIELDS:
+        message = f"redis answered the counter reservation with {answer!r}"
+        raise TypeError(message)
+    outcome, used = answer
+    return require_count(outcome, "EVALSHA"), require_count(used, "EVALSHA")
 
 
 def record_rejection(metrics: Metrics, limit: RateLimit) -> None:

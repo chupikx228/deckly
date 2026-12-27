@@ -836,8 +836,9 @@ rejected by either budget counts against neither. Over either budget, the call i
 `POST /chat/turn` has a budget of its own, separate from regeneration, because one conversation can
 take more turns than the 30 regenerations: by default 60 turns per hour per `X-Client-Id` and, as a
 backstop against rotated client ids, 240 per hour per network address (IPv6 grouped by /56), in fixed
-windows. Every turn that passes request validation and the size limits counts, including one later
-refused by the content policy or failed upstream. When Redis cannot be reached in time the turn is
+windows. Every turn that passes request validation and the size limits and finds room in both budgets
+counts, including one later refused by the content policy or failed upstream; a turn refused by either
+budget counts against neither. When Redis cannot be reached in time the turn is
 `503 UPSTREAM_UNAVAILABLE`. This budget is not reported in `quota`.
 
 `POST /documents` and `POST /recordings` share a third budget, counted in fixed windows like
@@ -845,7 +846,8 @@ regeneration: by default 10 uploads per hour per `X-Client-Id`
 (`DECKLY_LIMIT_DOCUMENT_UPLOADS_PER_WINDOW`, `DECKLY_LIMIT_DOCUMENT_UPLOAD_WINDOW_SECONDS`) and, as
 a backstop against rotated client ids, 50 per hour per network address
 (`DECKLY_LIMIT_DOCUMENT_UPLOADS_PER_ADDRESS_PER_WINDOW`, IPv6 grouped by /56). Every upload with
-valid headers counts, including one later refused for its size or type. The budget is checked before
+valid headers that finds room in both budgets counts, including one later refused for its size or
+type; an upload refused by either budget counts against neither. The budget is checked before
 the body is read, and an upload whose `Content-Length` is already over the size limit is refused
 before it is counted. When Redis cannot be reached in time the upload is `503 UPSTREAM_UNAVAILABLE`,
 never accepted unmetered. This budget is not reported in `quota`.
@@ -855,19 +857,16 @@ download from YouTube on the client's behalf: by default 5 per hour per `X-Clien
 (`DECKLY_LIMIT_RECORDING_URL_FETCHES_PER_WINDOW`), 20 per network address
 (`DECKLY_LIMIT_RECORDING_URL_FETCHES_PER_ADDRESS_PER_WINDOW`, IPv6 grouped by /56) and 200 for the
 whole server (`DECKLY_LIMIT_RECORDING_URL_SERVER_FETCHES_PER_WINDOW`), in fixed one-hour windows
-(`DECKLY_LIMIT_RECORDING_URL_WINDOW_SECONDS`). Every request with a supported link counts, including
-one later refused for its duration, size or availability; an unsupported link and a request refused
-because every fetch slot is busy do not. When Redis cannot be reached in time the fetch is
+(`DECKLY_LIMIT_RECORDING_URL_WINDOW_SECONDS`). Every request with a supported link that finds room in all three budgets counts, including one later refused for its duration, size or availability; an unsupported link and a request refused
+because every fetch slot is busy do not. A request refused by any of the three budgets counts against none of them, the server-wide one included. When Redis cannot be reached in time the fetch is
 `503 UPSTREAM_UNAVAILABLE`. This budget is not reported in `quota`.
 
 `POST /documents/from-url` has a fifth budget, counted the same way under its own keys: by default
 10 per hour per `X-Client-Id` (`DECKLY_LIMIT_ARTICLE_URL_FETCHES_PER_WINDOW`), 30 per network
 address (`DECKLY_LIMIT_ARTICLE_URL_FETCHES_PER_ADDRESS_PER_WINDOW`) and 500 for the whole server
 (`DECKLY_LIMIT_ARTICLE_URL_SERVER_FETCHES_PER_WINDOW`), in fixed one-hour windows
-(`DECKLY_LIMIT_ARTICLE_URL_WINDOW_SECONDS`). It does not share the recording fetch budget. Every
-request with a supported link counts, including one later refused by the site, its `robots.txt`,
-its type or its lack of text; an unsupported link and a request refused because every slot is busy
-do not. This budget is not reported in `quota`.
+(`DECKLY_LIMIT_ARTICLE_URL_WINDOW_SECONDS`). It does not share the recording fetch budget. Every request with a supported link that finds room in all three budgets counts, including one later refused by the site, its `robots.txt`,
+its type or its lack of text; an unsupported link and a request refused because every slot is busy do not, and a request refused by any of the three budgets counts against none of them. This budget is not reported in `quota`.
 
 ## Note field shapes
 
