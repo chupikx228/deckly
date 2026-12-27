@@ -2,10 +2,11 @@ from collections.abc import Callable
 from http import HTTPStatus
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
+from starlette.middleware.base import RequestResponseEndpoint
 
 from deckly.application.exceptions import RateLimitedError, UpstreamUnavailableError
 from deckly.domain.exceptions import (
@@ -19,8 +20,10 @@ from deckly.domain.exceptions import (
     RecordingTooLongError,
     TopicRejectedError,
 )
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.transport.error_handlers import register_error_handlers
 from deckly.transport.problem import PROBLEM_JSON_MEDIA_TYPE
+from tests.logs import LogLine, captured_json_logs
 
 PROBLEM_TYPE_BASE_URL = "https://api.example.com/problems"
 INTERNAL_DETAIL = "SELECT * FROM jobs WHERE api_key='sk-live-123'"
@@ -36,7 +39,7 @@ class Payload(BaseModel):
 
 def build_client(error_factory: Callable[[], Exception], base_url: str = PROBLEM_TYPE_BASE_URL) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, base_url)
+    register_error_handlers(app, base_url, route_of=route_of, known_method=known_method)
 
     @app.get("/boom")
     async def boom() -> None:
@@ -221,7 +224,7 @@ def test_subclass_of_mapped_error_inherits_its_problem() -> None:
 
 def test_validation_detail_stays_bounded_for_many_errors() -> None:
     app = FastAPI()
-    register_error_handlers(app, PROBLEM_TYPE_BASE_URL)
+    register_error_handlers(app, PROBLEM_TYPE_BASE_URL, route_of=route_of, known_method=known_method)
 
     class Items(BaseModel):
         items: list[int]
@@ -234,3 +237,49 @@ def test_validation_detail_stays_bounded_for_many_errors() -> None:
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert len(response.content) < 4096
+
+
+def failing_app() -> FastAPI:
+    app = FastAPI()
+    register_error_handlers(app, PROBLEM_TYPE_BASE_URL, route_of=route_of, known_method=known_method)
+    router = APIRouter(prefix="/v1")
+
+    @router.api_route("/things/{thing_id}", methods=["GET", "PURGE"])
+    async def boom(thing_id: str) -> None:
+        raise KeyError(thing_id)
+
+    app.include_router(router)
+    return app
+
+
+def unhandled_lines(app: FastAPI, method: str, url: str) -> tuple[list[LogLine], str]:
+    with captured_json_logs() as logs:
+        response = TestClient(app, raise_server_exceptions=False).request(method, url)
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    lines = logs.named("unhandled_exception")
+    return lines, "".join(str(line) for line in lines)
+
+
+@pytest.mark.parametrize(("method", "logged_method"), [("GET", "GET"), ("PURGE", "_OTHER")])
+def test_unhandled_exception_is_logged_with_the_route_template_only(method: str, logged_method: str) -> None:
+    [line], text = unhandled_lines(failing_app(), method, "/v1/things/7f3a9c1e-secret-id?token=secret-query")
+
+    assert (line["method"], line["route"]) == (logged_method, "/v1/things/{thing_id}")
+    assert "path" not in line
+    assert "secret" not in text
+    assert "PURGE" not in text
+
+
+def test_unhandled_exception_before_any_route_matched_logs_a_fixed_placeholder() -> None:
+    app = failing_app()
+
+    @app.middleware("http")
+    async def broken(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        del call_next
+        raise RuntimeError(request.url.path)
+
+    [line], text = unhandled_lines(app, "GET", "/nowhere/secret-id?token=secret-query")
+
+    assert line["route"] == "unmatched"
+    assert "secret" not in text

@@ -28,6 +28,7 @@ from deckly.infrastructure.llm.client import (
     LlmUnavailableError,
 )
 from deckly.infrastructure.moderation.prompt import CONTENT_SYSTEM_PROMPT
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX, ChatClients, build_take_chat_turn
 from deckly.transport import chat
 from deckly.transport.error_handlers import register_error_handlers
@@ -127,7 +128,9 @@ def take_turn(
 
 def client_for(use_case: TakeChatTurn) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(chat.router, prefix=API_PREFIX)
     app.state.take_chat_turn = use_case
     return TestClient(app, raise_server_exceptions=False)

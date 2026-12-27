@@ -24,6 +24,7 @@ from deckly.infrastructure.article_url.fetcher import (
     ArticleTextInspector,
 )
 from deckly.infrastructure.article_url.robots import RobotsUnreachableError
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.infrastructure.observability.metrics import ARTICLE_URL_GATE
 from deckly.infrastructure.upload_gate import RejectingUploadGate
 from deckly.main import API_PREFIX
@@ -66,7 +67,9 @@ class Wired:
 
 def fetch_app(harness: DocumentHarness, fetcher: ScriptedArticles) -> FastAPI:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(documents.router, prefix=API_PREFIX)
     app.state.fetch_article = FetchArticle(
         upload=replace(

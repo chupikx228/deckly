@@ -1053,8 +1053,9 @@ all share the trace of the `POST`, and that the request and admission lines carr
 What is never logged: API keys, the topic, `instructions` and generated text (adapters log counts
 only), the text of any exception, SQL parameters (`hide_parameters=True` on the engine), client IP
 addresses (uvicorn's access log is off; `http_request_finished` replaces it), query strings and path
-values (the route template is logged instead, and a method outside the standard set is logged as
-`_OTHER`), and the URLs HTTP clients request (`httpx`/`httpx2` are raised to `WARNING`, since Commons
+values (the route template is logged instead, or `unmatched` when no route matched, and a method
+outside the standard set is logged as `_OTHER`, in `http_request_finished` and `unhandled_exception`
+alike), and the URLs HTTP clients request (`httpx`/`httpx2` are raised to `WARNING`, since Commons
 search URLs carry search terms taken from generated cards). The `anthropic` logger is held at
 `WARNING` too, because the SDK logs whole requests, prompt included, at `DEBUG`.
 

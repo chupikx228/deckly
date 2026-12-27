@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from starlette.types import Message
 
 from deckly.application.exceptions import UpstreamUnavailableError
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.infrastructure.upload_gate import UPLOAD_CAPACITY_RETRY_AFTER_SECONDS
 from deckly.main import API_PREFIX
 from deckly.transport import documents
@@ -44,7 +45,9 @@ def harness() -> DocumentHarness:
 
 def documents_app(harness: DocumentHarness) -> FastAPI:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(documents.router, prefix=API_PREFIX)
     app.state.upload_document = harness.upload
     app.state.get_document = harness.get

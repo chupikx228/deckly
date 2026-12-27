@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
 
@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from starlette.types import Scope
 
 from deckly.application.exceptions import (
     ApplicationError,
@@ -180,8 +181,16 @@ def describe_validation_error(error: Mapping[str, object]) -> str:
 
 
 class ProblemResponder:
-    def __init__(self, problem_type_base_url: str) -> None:
+    def __init__(
+        self,
+        problem_type_base_url: str,
+        *,
+        route_of: Callable[[Scope], str],
+        known_method: Callable[[object], str],
+    ) -> None:
         self._problem_type_base_url = problem_type_base_url.rstrip("/")
+        self._route_of = route_of
+        self._known_method = known_method
 
     def describe(
         self,
@@ -244,7 +253,7 @@ class ProblemResponder:
         logger.error(
             "unhandled_exception",
             exc_info=exc,
-            extra={"method": request.method, "path": request.url.path},
+            extra={"method": self._known_method(request.method), "route": self._route_of(request.scope)},
         )
         return self.respond(INTERNAL_ERROR)
 
@@ -252,8 +261,14 @@ class ProblemResponder:
         return f"{self._problem_type_base_url}/{code.lower().replace('_', '-')}"
 
 
-def register_error_handlers(app: FastAPI, problem_type_base_url: str) -> None:
-    responder = ProblemResponder(problem_type_base_url)
+def register_error_handlers(
+    app: FastAPI,
+    problem_type_base_url: str,
+    *,
+    route_of: Callable[[Scope], str],
+    known_method: Callable[[object], str],
+) -> None:
+    responder = ProblemResponder(problem_type_base_url, route_of=route_of, known_method=known_method)
     app.state.problem_responder = responder
     app.exception_handler(DomainError)(responder.handle_known_error)
     app.exception_handler(ApplicationError)(responder.handle_known_error)

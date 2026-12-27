@@ -27,6 +27,7 @@ from deckly.infrastructure.llm.client import (
     LlmUnavailableError,
 )
 from deckly.infrastructure.moderation.prompt import REGENERATION_SYSTEM_PROMPT
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.infrastructure.provider_faults import PROVIDER_FAULT_RETRY_AFTER_SECONDS
 from deckly.infrastructure.search.client import (
     SearchHit,
@@ -161,7 +162,9 @@ def searching_for(seconds: float) -> Callable[[], Awaitable[tuple[SearchHit, ...
 
 def client_for(regenerate: RegenerateNote) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(notes.router, prefix=API_PREFIX)
     app.state.regenerate_note = regenerate
     return TestClient(app, raise_server_exceptions=False)

@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX
 from deckly.transport import documents
 from deckly.transport.error_handlers import RETRY_AFTER_HEADER, register_error_handlers
@@ -32,7 +33,9 @@ HEADERS = {"X-Client-Id": str(CLIENT_ID)}
 
 def recordings_app(recordings: DocumentHarness, uploads: DocumentHarness) -> FastAPI:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(documents.router, prefix=API_PREFIX)
     app.state.upload_recording = recordings.upload
     app.state.upload_document = uploads.upload

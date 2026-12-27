@@ -13,6 +13,7 @@ from deckly.application.exceptions import UpstreamUnavailableError
 from deckly.application.ports import DocumentUpload
 from deckly.domain.exceptions import DocumentTooLargeError, RecordingTooLongError, RecordingUnavailableError
 from deckly.domain.recording_url import MAX_RECORDING_URL_LENGTH, YouTubeVideo
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.infrastructure.observability.metrics import RECORDING_URL_GATE
 from deckly.infrastructure.recording_url.fetcher import FETCH_RETRY_AFTER_SECONDS, RecordingBlockedError
 from deckly.infrastructure.upload_gate import RejectingUploadGate
@@ -58,7 +59,9 @@ class Wired:
 
 def fetch_app(harness: DocumentHarness, fetcher: ScriptedFetcher) -> FastAPI:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(documents.router, prefix=API_PREFIX)
     app.state.fetch_recording = FetchRecording(
         upload=replace(

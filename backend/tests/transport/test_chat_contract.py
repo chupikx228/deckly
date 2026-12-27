@@ -22,6 +22,7 @@ from deckly.domain.chat import (
 )
 from deckly.domain.exceptions import TopicRejectedError
 from deckly.domain.notes.note_type import NoteType
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX
 from deckly.transport import chat
 from deckly.transport.error_handlers import RETRY_AFTER_HEADER, register_error_handlers
@@ -87,7 +88,9 @@ class ScriptedChat:
 
     def post(self, payload: object, headers: Mapping[str, str] | None = None) -> httpx2.Response:
         app = FastAPI()
-        register_error_handlers(app, "https://api.example.com/problems")
+        register_error_handlers(
+            app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+        )
         app.include_router(chat.router, prefix=API_PREFIX)
         app.state.take_chat_turn = TakeChatTurn(
             limits=ChatLimits(),

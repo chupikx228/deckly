@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from deckly.application.exceptions import UpstreamUnavailableError
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.notes.registry import NOTE_FIELDS_BY_TYPE
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX
 from deckly.transport import generations
 from deckly.transport.error_handlers import RETRY_AFTER_HEADER, register_error_handlers
@@ -38,7 +39,9 @@ GENERATABLE_NOTE_TYPES = [
 
 def build_client(harness: Harness) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(generations.router, prefix=API_PREFIX)
     app.state.create_generation = harness.create
     return TestClient(app, raise_server_exceptions=False)
