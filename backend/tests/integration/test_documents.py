@@ -50,7 +50,7 @@ from deckly.infrastructure.observability.metrics import (
     RECORDING_URL_GATE,
 )
 from deckly.infrastructure.queue import TRANSCRIPTION_QUEUE_NAME
-from deckly.infrastructure.rate_limit import KEY_PREFIX as REGENERATION_KEY_PREFIX
+from deckly.infrastructure.regeneration_limit import REGENERATION_CLIENT_KEY_PREFIX
 from deckly.infrastructure.tables import DocumentRow, GenerationJobRow
 from deckly.infrastructure.transcription.model import pinned_checksums, require_model
 from deckly.infrastructure.upload_gate import UPLOAD_CAPACITY_RETRY_AFTER_SECONDS, RejectingUploadGate
@@ -1285,7 +1285,9 @@ async def test_note_of_a_deck_generated_from_a_recording_is_refused_regeneration
     assert body["code"] == "DOCUMENT_REGENERATION_UNSUPPORTED"
     pool = await open_queue_pool(settings)
     try:
-        budget_keys = [key async for key in pool.scan_iter(match=f"{REGENERATION_KEY_PREFIX}:{client_id}:*")]
+        budget_keys = [
+            key async for key in pool.scan_iter(match=f"{REGENERATION_CLIENT_KEY_PREFIX}:{client_id}:*")
+        ]
     finally:
         await pool.aclose()
     assert budget_keys == []

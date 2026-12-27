@@ -591,10 +591,15 @@ model's); breaker state is per process, so it is not shared with the worker's. T
 `DECKLY_REGENERATE_SEARCH_MAX_RESULTS` pages of `DECKLY_REGENERATE_SEARCH_MAX_SOURCE_CHARACTERS`,
 so the prompt stays small enough for a quick reply.
 
-The budget is a fixed-window counter in Redis per `X-Client-Id`
-(`infrastructure/rate_limit.py`, `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW` per
-`DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`), separate from the job quota. If Redis cannot
-be reached, regeneration fails closed with 503 rather than running unmetered.
+The budget is a pair of fixed-window counters in Redis (`infrastructure/regeneration_limit.py`),
+separate from the job quota: `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW` (30) per `X-Client-Id` and,
+because a client chooses that id itself, `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW`
+(120) per network address, both over `DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`. Startup fails
+if the address limit is below the client one. The address is the same one the job quota counts
+(see "Quota"). One Lua script, the job quota's, checks both counters and spends only when both
+pass, so retrying a rejected call cannot use up an address that others share. Rejections are
+counted as `note_regeneration` or `note_regeneration_address`. If Redis cannot be reached,
+regeneration fails closed with 503 rather than running unmetered.
 
 ## Chat turns
 

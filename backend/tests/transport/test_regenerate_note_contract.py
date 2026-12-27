@@ -137,7 +137,9 @@ def test_request_reaches_the_use_case_intact() -> None:
     [(_, request, _)] = harness.providers.regenerated
     assert (request.topic, request.language) == ("Road signs", "en-GB")
     assert request.rejected_fields == {"front": "What does a red triangle warn of?", "back": "A hazard"}
-    assert [str(client) for client, _ in harness.providers.acquired] == [CLIENT_ID]
+    assert [(str(requester.client_id), requester.address) for requester, _ in harness.providers.acquired] == [
+        (CLIENT_ID, "testclient")
+    ]
 
 
 ACCEPTED_PAYLOADS: dict[str, dict[str, object]] = {

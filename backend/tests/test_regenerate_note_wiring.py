@@ -2,6 +2,7 @@ import asyncio
 import os
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from deckly.application.exceptions import UpstreamUnavailableError
+from deckly.application.ports import Requester
 from deckly.application.regeneration import RegenerateNote
 from deckly.config import Settings
 from deckly.domain.notes.note_type import NoteType
@@ -98,11 +100,11 @@ class FakeClassifier:
 
 class OpenLimiter:
     def __init__(self) -> None:
-        self.acquired: list[UUID] = []
+        self.acquired: list[Requester] = []
 
-    async def acquire(self, client_id: UUID, now: datetime) -> None:
+    async def acquire(self, requester: Requester, now: datetime) -> None:
         del now
-        self.acquired.append(client_id)
+        self.acquired.append(requester)
 
 
 async def never_answers() -> tuple[SearchHit, ...]:
@@ -179,6 +181,20 @@ def test_budget_under_test_is_the_one_shipped(settings: Settings) -> None:
     assert settings.regenerate.request_moderation_timeout_seconds == 4.0
     assert settings.regenerate.note_moderation_timeout_seconds == 1.75
     assert settings.regenerate.budgeted_seconds == settings.limits.regenerate_note_timeout_seconds
+
+
+def test_the_limiter_is_given_the_client_and_the_peer_address(settings: Settings) -> None:
+    limiter = OpenLimiter()
+    regenerate = replace(
+        regenerate_note(settings, FakeLlmClient(REPLY), FakeSearchClient((HIT,))), limiter=limiter
+    )
+
+    response = client_for(regenerate).post(
+        ENDPOINT, json=PAYLOAD, headers={**HEADERS, "X-Forwarded-For": "198.51.100.1"}
+    )
+
+    assert response.status_code == HTTPStatus.OK, response.text
+    assert limiter.acquired == [Requester(client_id=UUID(HEADERS["X-Client-Id"]), address="testclient")]
 
 
 def test_regenerated_note_is_sourced_from_the_search_it_ran(settings: Settings) -> None:
@@ -354,7 +370,10 @@ async def test_concurrent_calls_to_a_hanging_provider_all_end_in_time_and_then_f
     started = time.monotonic()
 
     outcomes = await asyncio.gather(
-        *(regenerate(request, UUID(int=number, version=4)) for number in range(CONCURRENT_CALLS)),
+        *(
+            regenerate(request, Requester(client_id=UUID(int=number, version=4), address="203.0.113.7"))
+            for number in range(CONCURRENT_CALLS)
+        ),
         return_exceptions=True,
     )
 
@@ -362,7 +381,7 @@ async def test_concurrent_calls_to_a_hanging_provider_all_end_in_time_and_then_f
     assert all(isinstance(outcome, UpstreamUnavailableError) for outcome in outcomes)
     fail_fast_started = time.monotonic()
     with pytest.raises(UpstreamUnavailableError):
-        await regenerate(request, UUID(int=99, version=4))
+        await regenerate(request, Requester(client_id=UUID(int=99, version=4), address="203.0.113.7"))
     assert time.monotonic() - fail_fast_started < 1
 
 

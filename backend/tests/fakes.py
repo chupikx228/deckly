@@ -930,7 +930,7 @@ class FakeRegeneration:
     def __init__(self) -> None:
         self.note = basic_note(1)
         self.steps: list[RegenerationStep] = []
-        self.acquired: list[tuple[UUID, datetime]] = []
+        self.acquired: list[tuple[Requester, datetime]] = []
         self.searched: list[tuple[UUID, SourceQuery]] = []
         self.parsed: list[tuple[UUID, tuple[RetrievedPage, ...]]] = []
         self.regenerated: list[tuple[UUID, RegenerationRequest, tuple[SourceMaterial, ...]]] = []
@@ -942,8 +942,8 @@ class FakeRegeneration:
         self.failures: dict[RegenerationStep, Exception] = {}
         self.during: dict[RegenerationStep, Hook] = {}
 
-    async def acquire(self, client_id: UUID, now: datetime) -> None:
-        self.acquired.append((client_id, now))
+    async def acquire(self, requester: Requester, now: datetime) -> None:
+        self.acquired.append((requester, now))
         await self._reach(RegenerationStep.LIMIT)
 
     async def retrieve(self, job_id: UUID, query: SourceQuery) -> tuple[RetrievedPage, ...]:

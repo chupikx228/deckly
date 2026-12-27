@@ -11,6 +11,7 @@ from deckly.application.ports import (
     NoteRegenerator,
     RegenerationLimiter,
     RegenerationModerator,
+    Requester,
     SourceParser,
     SourceRetriever,
 )
@@ -46,12 +47,12 @@ class RegenerateNote:
     new_request_id: RequestIdFactory
     timeout_seconds: float
 
-    async def __call__(self, request: RegenerationRequest, client_id: UUID) -> Note:
+    async def __call__(self, request: RegenerationRequest, requester: Requester) -> Note:
         request_id = self.new_request_id()
         try:
             with correlated(REQUEST_ID, request_id):
                 async with asyncio.timeout(self.timeout_seconds):
-                    return await self._regenerate(request_id, request, client_id)
+                    return await self._regenerate(request_id, request, requester)
         except TimeoutError as error:
             logger.warning(
                 "note_regeneration_timed_out",
@@ -59,8 +60,8 @@ class RegenerateNote:
             )
             raise UpstreamUnavailableError(TIMED_OUT_RETRY_AFTER_SECONDS) from error
 
-    async def _regenerate(self, request_id: UUID, request: RegenerationRequest, client_id: UUID) -> Note:
-        await self.limiter.acquire(client_id, self.clock())
+    async def _regenerate(self, request_id: UUID, request: RegenerationRequest, requester: Requester) -> Note:
+        await self.limiter.acquire(requester, self.clock())
         query = request.source_query()
         pages = await alongside(
             self.retriever.retrieve(request_id, query), self._screen_request(request_id, request)
