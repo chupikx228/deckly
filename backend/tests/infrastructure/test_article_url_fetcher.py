@@ -54,6 +54,8 @@ from tests.article_url import (
     SINGLE_PAGE_APP,
     TEST_LIMITS,
     UNCERTIFIED_HOST,
+    UNICODE_HOST,
+    UNICODE_HOST_ENCODED,
     Reply,
     RoutingConnector,
     Site,
@@ -900,6 +902,41 @@ async def test_redirect_to_a_raw_utf8_path_is_percent_encoded_and_followed_like_
         upload = await fetcher.fetch(article())
 
     assert upload.source_url == f"https://{ARTICLE_HOST}{encoded}"
+
+
+async def test_raw_unicode_link_and_its_encoded_form_fetch_the_same_document(
+    tls_material: TlsMaterial,
+) -> None:
+    encoded_path = "/%D0%BF%D1%83%D1%82%D1%8C"
+    encoded = f"https://{UNICODE_HOST_ENCODED}{encoded_path}"
+    async with serving(tls_material) as site:
+        site.serve(UNICODE_HOST_ENCODED, encoded_path, page(article_bytes()))
+        resolver = public_dns(UNICODE_HOST_ENCODED)
+        fetcher = article_fetcher(tls_material, resolver, connector_to(site))
+
+        from_raw = await fetcher.fetch(article(f"https://{UNICODE_HOST}/путь"))
+        from_encoded = await fetcher.fetch(article(encoded))
+
+    assert from_raw == from_encoded
+    assert from_raw.source_url == encoded
+    assert set(resolver.calls) == {UNICODE_HOST_ENCODED}
+    assert set(site.requests) == {(UNICODE_HOST_ENCODED, ROBOTS), (UNICODE_HOST_ENCODED, encoded_path)}
+
+
+async def test_unicode_host_resolving_to_an_internal_address_never_reaches_it(
+    tls_material: TlsMaterial,
+) -> None:
+    async with listening() as internal:
+        resolver = resolving_hosts({UNICODE_HOST_ENCODED: [[METADATA_ADDRESS]]})
+        connector = RoutingConnector({METADATA_ADDRESS: internal.port})
+        fetcher = article_fetcher(tls_material, resolver, connector)
+
+        with pytest.raises(ArticleUnavailableError, match=UNREACHABLE_MESSAGE):
+            await fetcher.fetch(article(f"https://{UNICODE_HOST}/"))
+
+    assert internal.connections == 0
+    assert connector.dialled == []
+    assert refusals(fetcher, EgressRefusal.ADDRESS) == 1
 
 
 async def test_failure_detail_written_to_the_log_is_bounded_even_when_the_site_controls_it(

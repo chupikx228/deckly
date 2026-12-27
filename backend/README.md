@@ -1232,8 +1232,8 @@ between units and, for PDFs, before every content-stream operator. The worker wi
 so an object that grew in the store is refused rather than read. An object that is gone is
 `DocumentNotFoundError` and does not count toward the breaker.
 
-**PDF: `pypdf`** (new dependency, 6.20.1, BSD-3, pure Python, no dependencies of its own, typed,
-released every one to three weeks). Compared with:
+**PDF: `pypdf`** (new dependency in DEC-75, 7.4.2 since DEC-113, BSD-3, pure Python, no
+dependencies of its own, typed, released every one to three weeks). Compared with:
 
 - **pdfplumber**: better layout and table extraction from character positions, which flashcard
   input does not need, at the cost of four dependencies (pdfminer.six pinned to one release,
@@ -1247,19 +1247,71 @@ pypdf follows content-stream order, which for most producers is column by column
 row by row without structure. A malformed file raises instead of crashing the process, and pypdf
 ships its own limits against hostile files, which are tightened here (`documents/pdf.py`):
 
-| Limit                                                                     | Value  | Why                                                                                                                                                                      |
-| ------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Decoded size of one stream (Flate, LZW, RunLength, JBIG2, Brotli, arrays) | 16 MiB | Real page content is under 1 MB; pypdf's default is 75 MB                                                                                                                |
-| Decoded page content, all pages together                                  | 64 MiB | pypdf keeps decoded streams; 500 pages of 16 MiB would be 8 GB                                                                                                           |
-| Pages in the page tree                                                    | 5,000  | pypdf flattens the whole tree before the first page: 99,000 empty pages in 14 MiB took 23 s and 326 MiB before this cap, 4 s and 47 MiB after (both under `tracemalloc`) |
-| Form XObject invocations per page                                         | 500    | pypdf re-parses a form at every `Do`                                                                                                                                     |
-| Pages read                                                                | 500    | Past the character budget of any job                                                                                                                                     |
+| Limit                                                                              | Value   | Why                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Decoded size of one stream (Flate, LZW, RunLength, ASCII85, JBIG2, Brotli, arrays) | 16 MiB  | Real page content is under 1 MB; pypdf's default is 75 MB                                                                                                                |
+| Decoded page content, all pages together                                           | 64 MiB  | pypdf keeps decoded streams; 500 pages of 16 MiB would be 8 GB                                                                                                           |
+| Pages in the page tree                                                             | 5,000   | pypdf flattens the whole tree before the first page: 99,000 empty pages in 14 MiB took 23 s and 326 MiB before this cap, 4 s and 47 MiB after (both under `tracemalloc`) |
+| Form XObject invocations per page                                                  | 500     | pypdf re-parses a form at every `Do`                                                                                                                                     |
+| Pages read                                                                         | 500     | Past the character budget of any job                                                                                                                                     |
+| Decoding work on one stream, input and output of every filter                      | 64 MiB  | A stream may chain 16 filters, each allowed 16 MiB; pypdf's default is 300 MB                                                                                            |
+| Operators and operands in one content stream                                       | 500,000 | pypdf parses a whole stream before the first deadline check: 1.99 million `q` operators in an 18 KB PDF took 444 MiB. The busiest of 74 sample PDFs has 317,418          |
+| Input of damaged-Flate recovery                                                    | 1 MiB   | pypdf retries a damaged stream byte by byte: 10 s at its 5 MB default, 1 s here                                                                                          |
+| Page dictionary entries copied while flattening                                    | 500,000 | One page listed 4,990 times took 92 MiB at the default of 2 million, 24 MiB here                                                                                         |
+| Cross-reference entries, read or rebuilt                                           | 250,000 | Read before the first deadline check: 1.9 million took 18 s and 216 MiB. The largest sample has 12,549 objects                                                           |
 
 A tiny PDF that replays one heavy form on one page ran for 37 s in testing even with these limits,
 so the deadline is also checked from pypdf's per-operator callback: the run stops within one
 form's work of the deadline instead of at the end of the page. pypdf's own warnings, one per
 damaged object, are not logged (an adversarial file could flood the log); the `document_parsed`
 line records the outcome per unit.
+
+**The limits left at pypdf's defaults.** pypdf 7.4.2 exposes these as well (DEC-113 compared the
+whole of its `Configuration` and the `PdfReader` arguments with the table above). Repeat the
+comparison at the next major version:
+
+| pypdf setting                                                                        | Default               | Why the default is acceptable                                                                         |
+| ------------------------------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `maximum_declared_stream_length`                                                     | 75 MB                 | Counts bytes of the file itself, which the upload size limit already bounds                           |
+| `array_maximum_element_count`, `dictionary_maximum_element_count`                    | 100,000               | Per object, and the file has to contain every element; many nested arrays are the open gap below      |
+| `stream_filters_maximum_length`                                                      | 16                    | Small already, and the decoding-work limit bounds the chain                                           |
+| `flate_maximum_columns`, `flate_maximum_row_length`                                  | 250,000 and 4 million | The predictor works on data already capped at 16 MiB                                                  |
+| `image_maximum_buffer_size`                                                          | 75 MB                 | Images are never extracted; an inline image is only skipped, inside a content stream capped at 16 MiB |
+| `page_tree_maximum_depth`                                                            | 100                   | Small already, and the tree is walked without recursion                                               |
+| `root_object_recovery_limit` (`PdfReader`)                                           | 10,000                | Small already; only used when the trailer has lost its root                                           |
+| `xmp_maximum_input_length`, `xmp_maximum_element_count`, `xmp_maximum_nesting_depth` | 5 MB, 100,000, 100    | Not reached: metadata is not read                                                                     |
+| `outline_maximum_entries`, `outline_maximum_depth`                                   | 100,000 and 100       | Not reached: outlines are not read                                                                    |
+| `form_fields_maximum_entries`, `form_fields_maximum_depth`                           | 100,000 and 100       | Not reached: form fields are not read                                                                 |
+| `named_destinations_maximum_entries`, `named_destinations_maximum_depth`             | 100,000 and 100       | Not reached: destinations are not read                                                                |
+| `embedded_files_maximum_count`, `embedded_files_maximum_output_length`               | 1,000 and 250 MB      | Not reached: attachments are not read                                                                 |
+| `xfa_decoding_work_maximum_length`                                                   | 300 MB                | Not reached: XFA forms are not read                                                                   |
+| `annotations_maximum_per_page`, `articles_maximum_entries`                           | 100,000 and 10,000    | Not reached: only used when merging or writing a PDF                                                  |
+
+Setting every "not reached" limit to -1 changed nothing in the 74 sample PDFs. The remaining
+settings (`jbig2dec_binary`, `page_merge_box`, `disable_legacy_handling`) are not limits.
+
+**Do not remove `decode_listed_streams`.** A page's `/Contents` may be an array that lists the same
+stream many times. Up to 7.3.1 pypdf kept the decoded stream, so repeats were free; since 7.4.0 it
+drops it and decodes again for every listing, without reaching a deadline check. A 20 KB PDF that
+lists one stream 800 times ran for 24 s past a 15 s deadline. The helper decodes each listed stream
+once through `get_data()`, which keeps the result for pypdf to reuse, checks the deadline between
+streams and stops at the 16 MiB cap; the same file now takes under 0.1 s.
+
+**Open gap (DEC-114).** The worker memory check below assumes 80 MiB of working set per parse.
+Three crafted PDFs exceed it, on pypdf 6.21.4 and on 7.4.2 alike (`tracemalloc` peaks):
+
+- ASCII85 combined with RunLength: 686 MiB.
+- Deeply nested arrays: 567 MiB.
+- A content stream at the 500,000-operator cap: 112 MiB.
+
+pypdf has no setting that bounds the first two. Until DEC-114 is done, the startup check does not
+cover such a file.
+
+**Extracted text can change between pypdf majors.** The raw text can differ in spacing and trailing
+whitespace. From 6.21.4 to 7.4.2, 13 of the 74 sample PDFs differed, 8 of them still after our
+cleaning, and only in whitespace: mostly for the better (`sp ec ified` became `specified`), sometimes
+not (`TREATMENT i` became `TREATMENTi`). Page numbers and errors were the same. Do not compare raw
+extraction output across versions character by character.
 
 Encryption: a PDF whose user password is empty (it only restricts editing or printing) is opened
 and read. One that needs a password is `DOCUMENT_ENCRYPTED`. AES decryption needs `cryptography`,
@@ -2047,13 +2099,18 @@ and bytes. What was allowlist-specific: the host check before any DNS lookup, an
 In their place:
 
 1. **The link is parsed strictly** (`domain/article_url.py`): `http` or `https`, the standard port
-   only, no credentials, visible ASCII only, a host of two or more LDH labels whose last label is
+   only, no credentials, visible ASCII only (a typed link with raw Unicode is encoded first, see
+   "Links with raw Unicode" below), a host of two or more LDH labels whose last label is
    alphabetic or an `xn--` label. That last rule is the WHATWG URL standard's "ends in a number"
    test: `getaddrinfo` reads `2130706433`, `0x7f.1`, `017700000001` and `127.1` as `127.0.0.1`, and
    none of them get past it. IP literals of either family, and special-use names (`localhost`,
    `.local`, which would go to multicast DNS, `.internal`, `.home.arpa` and all of `.arpa`, `.test`,
-   `.invalid`, `.example`, `.onion`, `.alt`), are refused before anything is counted. A fuzz of
-   200,000 generated links found no case where this parser and httpx2 disagree about the host.
+   `.invalid`, `.example`, `.onion`, `.alt`), are refused before anything is counted. That
+   this parser and httpx2 never disagree about the host was first checked in DEC-93 with a one-off
+   scratch fuzz of 200,000 generated links, which was not committed. What is reproducible in the
+   repository is `tests/infrastructure/test_article_url_agreement.py` (DEC-113): 40,000 links from a
+   fixed seed, half of them ASCII only and half drawing on Unicode, each accepted one read by this
+   parser, by httpx2 and by the proxy's own `CONNECT` parser. It runs in about a second.
 2. **The proxy's policy for articles** (`PublicHostPolicy` in `egress.py`) applies the same host
    rule to every `CONNECT`, port 443 only, so a redirect that slipped past the fetcher still could
    not name an address.
@@ -2090,6 +2147,42 @@ internal answer mixed with a public one are each refused with the internal liste
 integration suite runs the same attacks through the whole app (Postgres, Redis, object storage) and
 checks nothing was stored; the live suite fetches `https://169.254.169.254.nip.io/` with the real
 resolver and sees it refused.
+
+### Links with raw Unicode (DEC-113)
+
+A link copied from an address bar or a messenger often carries raw Unicode, such as
+`https://ru.wikipedia.org/wiki/Память`. `normalise_url` in `domain/article_url.py` turns it into the
+ASCII form a browser would request, and the strict parser above then reads only that form. The raw
+link and its encoded form give the same document and the same stored and cited `source_url`.
+
+- **An all-ASCII link is returned untouched**, so nothing accepted or refused before changed.
+- **The link is split on its raw ASCII delimiters first**, and only then is each part encoded. Mapping
+  the whole link would let `／`, `＠`, `：`, `？` or `＃` turn into real delimiters and move the end of
+  the host.
+- **The host** goes through IDNA 2008 with the UTS #46 mapping browsers use (`idna.encode`, STD3
+  rules), and the result must pass the public-host rule before it is put back into the link. So
+  `１２７.0.0.1`, `ⓛocalhost` and `пример.internal` are refused exactly like their ASCII forms, and a
+  label IDNA does not allow (a raw emoji, a bidirectional control) is refused too.
+- **The path, query and fragment** have only their non-ASCII characters percent-encoded, as UTF-8 and
+  without Unicode normalisation. Existing escapes keep their exact spelling, and a literal `%` stays
+  as typed: encoded text always starts with `%`, so it cannot complete an escape.
+- **Spaces and control characters** inside the link are refused, the non-ASCII ones included. Other
+  invisible characters are encoded in a path, where Persian titles need the zero-width non-joiner.
+- **The length limit** applies to the link as typed and again once encoded.
+- **Redirects are not normalised this way.** A `Location` with a raw Unicode host is still refused.
+
+**The host that is checked is the host that is fetched.** `ArticleUrl.host` holds only lowercase ASCII
+letters, digits, hyphens and dots, and the request is built from that field, never from the typed
+text. On that alphabet httpx2's host encoding, the proxy's lowercasing and Python's DNS encoding
+change nothing; the proxy applies the same host rule again, resolves that name and dials the address
+it checked.
+
+**Lookalike hosts are accepted**, stored and cited in their `xn--` form: `раypal.com` with Cyrillic
+letters becomes `xn--ypal-43d9g.com`. A lookalike is a way to deceive a person, not a way into the
+network: the fetch sends no credentials, and every address check applies to it as to any other host.
+Refusing raw mixed-script names would protect nobody, because the same name in `xn--` form is a valid
+ASCII host that was always accepted, and a script check would miss names written wholly in Cyrillic.
+The `xn--` form in the citation is what shows that the site is not the one it resembles.
 
 ### Probe before parse
 
@@ -2175,6 +2268,9 @@ costs minutes of CPU; an article fetch does not. A retry stores a second copy, a
   Releases have continued (2.15.x, with CVE fixes in 2026), lxml ships its own build of it, so fixes
   arrive as lxml releases that `make audit` sees, and the process boundary contains a crash.
 - **protego** 0.7.0 (BSD-3, no dependencies), above.
+- **idna** 3.20 (BSD-3, no dependencies, typed), direct since DEC-113. It was already locked through
+  httpx2, which encodes hosts with it. The standard library's `idna` codec is IDNA 2003 and maps
+  some names differently from browsers and httpx2 (`faß.de` becomes `fass.de`).
 
 ### Generating from an article (DEC-94)
 
@@ -2211,9 +2307,8 @@ from an uploaded PDF or PPTX. A request whose document cannot be found is still 
   regenerated.
 - **A link to a PDF** is `415` today; handing such a response to the document upload path (it is a
   file the user could have uploaded) is a natural follow-up.
-- **Non-ASCII links:** the endpoint takes visible ASCII, as a browser's `URL.href` produces; raw
-  Unicode hosts and paths from a share sheet must be encoded by the app. Raw UTF-8 in a redirect's
-  `Location` is percent-encoded and followed.
+- **Raw Unicode hosts in redirects:** raw UTF-8 in the path of a redirect's `Location` is
+  percent-encoded and followed, but a raw Unicode host there is refused.
 - **Paywalls and bot walls:** a site that answers our honest User-Agent with `403`, a login page or a
   challenge page gets `422 ARTICLE_UNAVAILABLE` or `ARTICLE_HAS_NO_TEXT`; no browser is impersonated.
 - **Terms of use:** sites' terms vary; robots.txt is honoured, which is a technical courtesy, not a

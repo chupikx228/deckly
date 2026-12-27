@@ -1,12 +1,18 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from types import MappingProxyType
+from urllib.parse import quote
+
+import idna
 
 from deckly.domain.exceptions import UnsupportedArticleUrlError
 
 MAX_ARTICLE_URL_LENGTH = 2048
 MAX_HOST_LENGTH = 253
 VISIBLE_ASCII = re.compile(r"[!-~]+")
+NON_ASCII = re.compile(r"[^\x00-\x7f]+")
+UNPRINTABLE_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp", "Zs"})
 ABSOLUTE_URL = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<authority>[^/?#]*)(?P<path>/[^?#]*)?(?P<query>\?[^#]*)?(?:#.*)?"
 )
@@ -98,8 +104,45 @@ def parse_url(url: str, *, upgrade_insecure: bool) -> ArticleUrl:
     )
 
 
+def percent_encoded(text: str) -> str:
+    return NON_ASCII.sub(lambda match: quote(match.group()), text)
+
+
+def ascii_host(host: str) -> str:
+    if host.isascii():
+        return host
+    try:
+        encoded = idna.encode(host, uts46=True, std3_rules=True).decode()
+    except idna.IDNAError as error:
+        message = "the host is not a valid internationalised domain name"
+        raise unsupported(message) from error
+    if not is_public_host_name(encoded.removesuffix(LABEL_SEPARATOR)):
+        message = "the host must be a public domain name, not an address or a local name"
+        raise unsupported(message)
+    return encoded
+
+
+def normalise_url(url: str) -> str:
+    if url.isascii():
+        return url
+    if len(url) > MAX_ARTICLE_URL_LENGTH:
+        message = f"it must be at most {MAX_ARTICLE_URL_LENGTH} characters"
+        raise unsupported(message)
+    if any(unicodedata.category(character) in UNPRINTABLE_CATEGORIES for character in url):
+        message = "it must not contain spaces or control characters"
+        raise unsupported(message)
+    match = ABSOLUTE_URL.fullmatch(url)
+    authority = None if match is None else AUTHORITY.fullmatch(match["authority"])
+    if match is None or authority is None:
+        message = "it must be an absolute link that names a host without credentials"
+        raise unsupported(message)
+    host_start = match.start("authority")
+    host_end = host_start + authority.end("host")
+    return url[:host_start] + ascii_host(authority["host"]) + percent_encoded(url[host_end:])
+
+
 def parse_article_url(raw: str) -> ArticleUrl:
-    return parse_url(raw.strip(), upgrade_insecure=True)
+    return parse_url(normalise_url(raw.strip()), upgrade_insecure=True)
 
 
 def parse_redirect_url(raw: str) -> ArticleUrl:

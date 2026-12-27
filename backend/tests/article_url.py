@@ -19,11 +19,19 @@ from tests.recording_url import PUBLIC_ADDRESS, ScriptedResolver
 ARTICLE_HOST = "article.example.com"
 OTHER_HOST = "other.example.org"
 ROBOTS_HOST = "robots.example.org"
+UNICODE_HOST = "статья.рф"
+UNICODE_HOST_ENCODED = "xn--80a7adb4cs.xn--p1ai"
 UNCERTIFIED_HOST = "uncertified.example.net"
 METADATA_HOST = "metadata.example.com"
 SECOND_PUBLIC_ADDRESS = "151.101.1.69"
 METADATA_ADDRESS = "169.254.169.254"
-CERTIFIED_NAMES = (ARTICLE_HOST, f"*.{ARTICLE_HOST.partition('.')[2]}", OTHER_HOST, ROBOTS_HOST)
+CERTIFIED_NAMES = (
+    ARTICLE_HOST,
+    f"*.{ARTICLE_HOST.partition('.')[2]}",
+    OTHER_HOST,
+    ROBOTS_HOST,
+    UNICODE_HOST_ENCODED,
+)
 HTML = "text/html; charset=utf-8"
 TEST_MAX_CHARACTERS = 20_000
 TEST_FETCH_DEADLINE_SECONDS = 60

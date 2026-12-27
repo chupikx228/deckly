@@ -136,6 +136,73 @@ def form_replay_pdf(form_operations: int, invocations: int) -> bytes:
     )
 
 
+def filtered_stream(body: bytes, *filters: str) -> bytes:
+    names = " ".join(f"/{name}" for name in filters).encode()
+    return b"<< /Length %d /Filter [%s] >>\nstream\n" % (len(body), names) + body + b"\nendstream"
+
+
+def streams_pdf(*streams: bytes, repeats: int = 1, font: bytes = b"", extra: Sequence[bytes] = ()) -> bytes:
+    first_stream = 5
+    listed = b" ".join(b"%d 0 R" % (first_stream + index) for index in range(len(streams)))
+    return assemble_pdf(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica %s >>" % font,
+            (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [%s] "
+                b"/Resources << /Font << /F1 3 0 R >> >> >>" % b" ".join([listed] * repeats)
+            ),
+            *streams,
+            *extra,
+        ]
+    )
+
+
+def topic_stream() -> bytes:
+    return stream_object(text_stream(TOPIC_TEXT), flate=False)
+
+
+def character_map_pdf(mappings: int) -> bytes:
+    character_map = b"beginbfchar\n" + b"<00><41>" * mappings + b"\nendbfchar"
+    return streams_pdf(
+        topic_stream(),
+        font=b"/ToUnicode 6 0 R",
+        extra=(stream_object(zlib.compress(character_map), flate=True),),
+    )
+
+
+def crowded_pages_pdf(copied_entries: int) -> bytes:
+    entries_per_page = 400
+    padding = b"".join(b" /K%d 1" % index for index in range(entries_per_page))
+    pages = text_pdf(TOPIC_TEXT, None)
+    crowded = b" 6 0 R" * (copied_entries // entries_per_page)
+    return pages.replace(b"/Kids [5 0 R 6 0 R]", b"/Kids [5 0 R%s]" % crowded).replace(
+        b">> >> >>\nendobj\nxref", b">> >>%s >>\nendobj\nxref" % padding
+    )
+
+
+def cross_reference_stream_pdf(entries: int) -> bytes:
+    body = text_pdf(TOPIC_TEXT).partition(b"xref\n")[0]
+    offsets = [body.index(b"%d 0 obj" % number) for number in range(1, 6)]
+    rows = [struct.pack(">BI", 0, 0), *(struct.pack(">BI", 1, offset) for offset in offsets)]
+    table = zlib.compress(b"".join(rows) + struct.pack(">BI", 1, 0) * (entries - len(rows)))
+    return body + (
+        b"6 0 obj\n<< /Type /XRef /Size %d /W [1 4 0] /Root 1 0 R "
+        b"/Filter /FlateDecode /Length %d >>\nstream\n"
+        % (entries, len(table))
+        + table
+        + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % len(body)
+    )
+
+
+def lost_cross_reference_pdf(objects: int) -> bytes:
+    body = text_pdf(TOPIC_TEXT).partition(b"xref\n")[0]
+    padding = b"".join(b"%d 0 obj 1 endobj\n" % number for number in range(6, objects + 1))
+    trailer = b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n0\n%%%%EOF\n" % (objects + 1)
+    return body + padding + trailer
+
+
 def encrypted_pdf(content: bytes, *, user_password: str, owner_password: str) -> bytes:
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(content)))
     writer.encrypt(user_password=user_password, owner_password=owner_password, algorithm="RC4-128")
