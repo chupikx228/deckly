@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from deckly.infrastructure.provider_errors import ProviderAnswer
 from deckly.infrastructure.resilience import PersistentError, TransientError
 
 
@@ -24,7 +25,7 @@ class StorageClient(Protocol):
     async def aclose(self) -> None: ...
 
 
-class StorageError(Exception):
+class StorageError(ProviderAnswer, Exception):
     pass
 
 

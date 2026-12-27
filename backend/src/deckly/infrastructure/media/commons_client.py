@@ -136,8 +136,9 @@ def api_error(code: str, info: object, response: httpx2.Response) -> MediaError:
     message = f"{PROVIDER} answered with error {code}: {detail}"
     if code in TRANSIENT_API_ERRORS or code.startswith(INTERNAL_API_ERROR_PREFIX):
         retry_after = parse_retry_after(response.headers.get(RETRY_AFTER_HEADER))
-        return MediaUnavailableError(message, retry_after_seconds=retry_after)
-    return MediaRejectedError(message)
+        unavailable = MediaUnavailableError(message, retry_after_seconds=retry_after)
+        return unavailable.answered(response.status_code, code)
+    return MediaRejectedError(message).answered(response.status_code, code)
 
 
 def candidates_from(response: httpx2.Response) -> tuple[ImageCandidate, ...]:
@@ -161,11 +162,11 @@ def status_error(response: httpx2.Response) -> MediaError:
     status = response.status_code
     message = f"{PROVIDER} answered {status}"
     if status == HTTPStatus.FORBIDDEN:
-        return MediaBlockedError(message)
+        return MediaBlockedError(message).answered(status)
     if is_transient_status(status):
         retry_after = parse_retry_after(response.headers.get(RETRY_AFTER_HEADER))
-        return MediaUnavailableError(message, retry_after_seconds=retry_after)
-    return MediaRejectedError(message)
+        return MediaUnavailableError(message, retry_after_seconds=retry_after).answered(status)
+    return MediaRejectedError(message).answered(status)
 
 
 class CommonsImageSearchClient:

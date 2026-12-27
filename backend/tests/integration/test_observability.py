@@ -26,7 +26,6 @@ from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.database import create_engine
 from deckly.infrastructure.job_store import PostgresJobStore
-from deckly.infrastructure.llm.client import REDACTED
 from deckly.infrastructure.llm.resilient import ResilientLlmClient
 from deckly.infrastructure.media.commons_client import CommonsImageSearchClient
 from deckly.infrastructure.media.fetcher import CommonsMediaFetcher
@@ -411,7 +410,8 @@ async def test_no_secret_topic_or_generated_content_reaches_the_logs_or_spans(
     if status is HTTPStatus.BAD_REQUEST:
         [failed] = lifecycle.logs.named("generation_failed")
         assert failed["failure_code"] == FailureCode.GENERATION_FAILED
-        assert f"could not search for '{REDACTED}' with key {REDACTED}" in str(failed["exception"])
+        assert "SearchRejectedError status=400" in str(failed["exception"])
+        assert "could not search for" not in lifecycle.logs.text
 
 
 @pytest.mark.usefixtures("restored_logging")

@@ -20,6 +20,7 @@ from deckly.infrastructure.llm.gemini_client import (
     reply_from,
     retry_hint,
 )
+from deckly.infrastructure.provider_errors import response_error_code
 from deckly.infrastructure.vision.client import VisionPrompt
 
 MEDIA_RESOLUTION = "MEDIA_RESOLUTION_HIGH"
@@ -67,7 +68,7 @@ class GeminiVisionClient:
                 response.status_code,
                 redact_credentials(response.text, self._endpoint.api_key),
                 retry_hint(response),
-            )
+            ).coded(response_error_code(response))
         return reply_from(response)
 
     async def aclose(self) -> None:

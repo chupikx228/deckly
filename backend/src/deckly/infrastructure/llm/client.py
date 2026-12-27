@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from deckly.infrastructure.provider_errors import ProviderAnswer
 from deckly.infrastructure.resilience import TransientError, is_transient_status, parse_retry_after
 
 MAX_DETAIL_LENGTH = 500
@@ -44,7 +45,7 @@ class LlmClient(Protocol):
     async def aclose(self) -> None: ...
 
 
-class LlmError(Exception):
+class LlmError(ProviderAnswer, Exception):
     pass
 
 
@@ -68,5 +69,6 @@ def redact_credentials(text: str, api_key: str) -> str:
 def status_error(provider: str, status: int, detail: str, retry_after: str | None) -> LlmError:
     message = f"{provider} answered {status}: {detail[:MAX_DETAIL_LENGTH]}"
     if is_transient_status(status):
-        return LlmUnavailableError(message, retry_after_seconds=parse_retry_after(retry_after))
-    return LlmRejectedError(message)
+        unavailable = LlmUnavailableError(message, retry_after_seconds=parse_retry_after(retry_after))
+        return unavailable.answered(status)
+    return LlmRejectedError(message).answered(status)

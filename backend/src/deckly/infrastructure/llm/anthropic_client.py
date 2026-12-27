@@ -14,6 +14,7 @@ from deckly.infrastructure.llm.client import (
     redact_credentials,
     status_error,
 )
+from deckly.infrastructure.provider_errors import body_error_code
 from deckly.infrastructure.resilience import RETRY_AFTER_HEADER
 
 PROVIDER = "Anthropic"
@@ -55,7 +56,7 @@ class AnthropicLlmClient:
                 error.status_code,
                 self._redacted(error.message),
                 error.response.headers.get(RETRY_AFTER_HEADER),
-            ) from None
+            ).coded(body_error_code(error.body)) from None
         except APIConnectionError as error:
             message = f"{PROVIDER} could not be reached: {self._redacted(error.message)}"
             raise LlmUnavailableError(message) from error

@@ -7,6 +7,7 @@ from typing import Final, TextIO
 from opentelemetry import trace
 
 from deckly.application.correlation import current_correlation
+from deckly.infrastructure.log_redaction import redacted_message, redacted_traceback, without_exception_text
 
 TRACE_ID = "trace_id"
 SPAN_ID = "span_id"
@@ -17,22 +18,24 @@ PROMPT_LOGGING_LIBRARY_LOGGERS = ("anthropic",)
 
 RESERVED_RECORD_ATTRIBUTES: Final = frozenset(
     logging.LogRecord("", logging.NOTSET, "", 0, "", None, None).__dict__
-) | {"message", "asctime", "taskName", "color_message"}
+) | {"message", "asctime", "taskName", "color_message", "extra"}
 
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, object] = {
-            key: value for key, value in record.__dict__.items() if key not in RESERVED_RECORD_ATTRIBUTES
+            key: without_exception_text(value)
+            for key, value in record.__dict__.items()
+            if key not in RESERVED_RECORD_ATTRIBUTES
         }
         payload.update(
             timestamp=datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             level=record.levelname,
             logger=record.name,
-            message=record.getMessage(),
+            message=redacted_message(record),
         )
-        if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+        if record.exc_info and record.exc_info[1] is not None:
+            payload["exception"] = redacted_traceback(record.exc_info[1])
         return json.dumps(payload, default=str, ensure_ascii=False)
 
 

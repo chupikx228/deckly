@@ -513,9 +513,13 @@ How this is built is in `backend/README.md` ("Observability"). The rules for new
 - **Every outbound provider call goes through `ResilientCaller`** with its own
   `ProviderOperation`, which is what times, counts, traces and logs it.
 - **Never log** keys, the topic or `instructions`, generated text, provider response bodies, URLs
-  with query strings, or client addresses. Log counts and enum values. Exceptions logged with
-  `exc_info` print their whole `__cause__` chain, so an SDK exception that carries a response body
-  must not be chained (`from None`) once its useful part has been redacted into the new message.
+  with query strings, or client addresses. Log counts and enum values.
+- **No exception text in logs.** `JsonFormatter` is the single enforcement point: it prints the
+  chain's frames and class names without messages or notes, and replaces an exception passed to a log
+  call with its class name. Do not put `str(error)` or anything copied from a message into a message
+  or an `extra` field, because the formatter cannot recognise it there. To make a failure
+  diagnosable, add an enum value, or for a provider error answer derive it from `ProviderAnswer`,
+  which carries the HTTP status and a short error code.
 - **Metric labels** take a fixed, small set of values (enums), never ids or user input.
 
 ## Testing
