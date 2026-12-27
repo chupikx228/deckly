@@ -1,4 +1,6 @@
+import asyncio
 import gzip
+import time
 import tracemalloc
 from dataclasses import replace
 from http import HTTPStatus
@@ -80,6 +82,13 @@ METADATA_PATH = "/latest/meta-data/iam/security-credentials/"
 DISALLOW_SCIENCE = b"User-agent: *\nDisallow: /science/\n"
 FILLER = b"<p>filler paragraph that repeats</p>"
 HTML_TYPE = "text/html"
+
+
+def wait_for_request(site: Site, timeout_seconds: float = 10) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    while not site.requests:
+        assert time.monotonic() < deadline, "the site never received a request"
+        time.sleep(0.01)
 
 
 def article(url: str = ARTICLE_URL) -> ArticleUrl:
@@ -839,11 +848,42 @@ async def test_page_that_takes_longer_than_the_fetch_deadline_is_a_timed_out_ups
         limits = replace(TEST_LIMITS, timeout_seconds=0.5)
         fetcher = article_fetcher(tls_material, public_dns(ARTICLE_HOST), connector_to(site), limits)
 
-        with pytest.raises(UpstreamUnavailableError) as raised:
+        with captured_json_logs() as logs, pytest.raises(UpstreamUnavailableError) as raised:
             await fetcher.fetch(article())
 
     assert "longer than 0.5 seconds" in " ".join(raised.value.__notes__)
     assert fetches(fetcher, ArticleFetchOutcome.TIMED_OUT) == 1
+    assert fetches(fetcher, ArticleFetchOutcome.FETCHED) == 0
+    assert logs.named("article_url_fetched") == []
+    [failed] = logs.named("article_url_fetch_failed")
+    assert failed["level"] == "WARNING"
+    assert failed["outcome"] == "timed_out"
+    assert failed["reason"] == "fetch_timeout"
+    assert failed["error"] == "UpstreamUnavailableError"
+    assert "host" not in failed
+
+
+async def test_cancelled_fetch_is_logged_and_counted_as_cancelled(tls_material: TlsMaterial) -> None:
+    async with serving(tls_material) as site:
+        site.serve(ARTICLE_HOST, ARTICLE_PATH, Reply(body=article_bytes(), stall_seconds=5))
+        fetcher = article_fetcher(tls_material, public_dns(ARTICLE_HOST), connector_to(site))
+
+        with captured_json_logs() as logs:
+            fetching = asyncio.create_task(fetcher.fetch(article()))
+            await asyncio.to_thread(wait_for_request, site)
+            fetching.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await fetching
+
+    assert fetches(fetcher, ArticleFetchOutcome.CANCELLED) == 1
+    for other in set(ArticleFetchOutcome) - {ArticleFetchOutcome.CANCELLED}:
+        assert fetches(fetcher, other) == 0
+    assert logs.named("article_url_fetched") == []
+    [failed] = logs.named("article_url_fetch_failed")
+    assert failed["outcome"] == "cancelled"
+    assert failed["reason"] == "cancelled"
+    assert failed["error"] == "CancelledError"
+    assert ARTICLE_HOST not in logs.text
 
 
 async def test_page_that_stalls_past_one_request_timeout_is_a_retryable_upstream_failure(

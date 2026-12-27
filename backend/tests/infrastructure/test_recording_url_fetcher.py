@@ -376,11 +376,18 @@ async def test_fetch_over_its_deadline_kills_yt_dlp_and_everything_it_started(tm
         metrics = fresh_metrics()
         started = time.monotonic()
 
-        with pytest.raises(UpstreamUnavailableError):
+        with captured_json_logs() as logs, pytest.raises(UpstreamUnavailableError):
             await fake_fetcher(fakes[attempt], metrics=metrics, timeout_seconds=deadline_seconds).fetch(VIDEO)
 
         assert time.monotonic() - started < 10
         assert outcome_count(metrics, FetchOutcome.TIMED_OUT) == 1
+        assert outcome_count(metrics, FetchOutcome.FETCHED) is None
+        assert logs.named("recording_url_fetched") == []
+        [failed] = logs.named("recording_url_fetch_failed")
+        assert failed["level"] == "WARNING"
+        assert failed["outcome"] == "timed_out"
+        assert failed["reason"] == "fetch_timeout"
+        assert failed["error"] == "UpstreamUnavailableError"
 
     attempt, child = await overrun_after_its_child_started(
         tmp_path, overrun, YT_DLP_OVERRUN_DEADLINES_SECONDS
@@ -393,14 +400,26 @@ async def test_fetch_over_its_deadline_kills_yt_dlp_and_everything_it_started(tm
 async def test_cancelled_fetch_kills_yt_dlp_too(tmp_path: Path) -> None:
     pid_file = tmp_path / "child.pid"
     fake = FakeYtDlp(tmp_path, {"child_pid_file": str(pid_file), "sleep": 60}, good_download())
-    task = asyncio.ensure_future(fake_fetcher(fake).fetch(VIDEO))
-    child = await asyncio.to_thread(wait_for_pid, pid_file)
+    metrics = fresh_metrics()
+    with captured_json_logs() as logs:
+        task = asyncio.ensure_future(fake_fetcher(fake, metrics=metrics).fetch(VIDEO))
+        child = await asyncio.to_thread(wait_for_pid, pid_file)
 
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
 
     assert await asyncio.to_thread(wait_until_gone, child)
+
+    assert outcome_count(metrics, FetchOutcome.CANCELLED) == 1
+    for other in set(FetchOutcome) - {FetchOutcome.CANCELLED}:
+        assert outcome_count(metrics, other) is None
+    assert logs.named("recording_url_fetched") == []
+    [failed] = logs.named("recording_url_fetch_failed")
+    assert failed["outcome"] == "cancelled"
+    assert failed["reason"] == "cancelled"
+    assert failed["error"] == "CancelledError"
+    assert VIDEO.video_id not in logs.text
 
 
 def session_with(*refusals: EgressRefusal) -> EgressSession:

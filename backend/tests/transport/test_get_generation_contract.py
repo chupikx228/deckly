@@ -14,6 +14,7 @@ from deckly.domain.job import STAGE_ORDER, FailureCode, GenerationJob, JobStage,
 from deckly.domain.notes.image_occlusion import ImageOcclusionFields
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.notes.registry import NOTE_FIELDS_BY_TYPE
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX
 from deckly.transport import generations
 from deckly.transport.error_handlers import register_error_handlers
@@ -88,7 +89,7 @@ NON_TERMINAL = {"queued", "running"}
 
 def build_client(harness: Harness) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, PROBLEM_TYPE_BASE_URL)
+    register_error_handlers(app, PROBLEM_TYPE_BASE_URL, route_of=route_of, known_method=known_method)
     app.include_router(generations.router, prefix=API_PREFIX)
     app.state.create_generation = harness.create
     app.state.get_generation = harness.get

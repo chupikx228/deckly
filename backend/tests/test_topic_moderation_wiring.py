@@ -15,6 +15,7 @@ from deckly.application.exceptions import UpstreamUnavailableError
 from deckly.application.generations import CreateGeneration
 from deckly.config import Settings
 from deckly.infrastructure.llm.client import LlmReply, LlmUnavailableError
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX, build_topic_moderator
 from deckly.transport import generations
 from deckly.transport.error_handlers import RETRY_AFTER_HEADER, register_error_handlers
@@ -72,7 +73,9 @@ def moderated(harness: Harness, settings: Settings, llm: FakeLlmClient) -> Creat
 
 def client_for(create: CreateGeneration) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(generations.router, prefix=API_PREFIX)
     app.state.create_generation = create
     return TestClient(app, raise_server_exceptions=False)

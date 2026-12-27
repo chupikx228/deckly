@@ -47,7 +47,7 @@ from deckly.infrastructure.observability.exposition import (
     METRICS_PATH,
     MetricsExposition,
 )
-from deckly.infrastructure.observability.http import ObservedRequests
+from deckly.infrastructure.observability.http import ObservedRequests, known_method, route_of
 from deckly.infrastructure.observability.metrics import (
     ARTICLE_URL_GATE,
     DOCUMENT_UPLOAD_GATE,
@@ -648,7 +648,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title=SERVICE_TITLE, version=resolved.app.version, lifespan=build_lifespan(resolved, observability)
     )
-    register_error_handlers(app, str(resolved.app.problem_type_base_url))
+    register_error_handlers(
+        app, str(resolved.app.problem_type_base_url), route_of=route_of, known_method=known_method
+    )
     for router in ROUTERS:
         app.include_router(router, prefix=API_PREFIX)
     app.add_api_route(METRICS_PATH, serve_metrics, include_in_schema=False)

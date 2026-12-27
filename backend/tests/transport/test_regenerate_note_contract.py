@@ -9,6 +9,7 @@ from deckly.application.exceptions import NoValidContentError, RateLimitedError,
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.regeneration import RejectionReason
 from deckly.infrastructure.card_generator.regeneration_prompt import rejected_card
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX
 from deckly.transport import notes
 from deckly.transport.error_handlers import RETRY_AFTER_HEADER, register_error_handlers
@@ -35,7 +36,9 @@ REGENERATABLE_TYPES = [str(note_type) for note_type in NoteType if note_type is 
 
 def build_client(harness: RegenerationHarness) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(notes.router, prefix=API_PREFIX)
     app.state.regenerate_note = harness.regenerate
     return TestClient(app, raise_server_exceptions=False)

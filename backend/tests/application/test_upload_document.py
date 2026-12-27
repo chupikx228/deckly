@@ -3,7 +3,11 @@ import logging
 
 import pytest
 
-from deckly.application.exceptions import RateLimitedError, UpstreamUnavailableError
+from deckly.application.exceptions import (
+    RateLimitedError,
+    UploadCapacityExceededError,
+    UpstreamUnavailableError,
+)
 from deckly.domain.document import DocumentFormat
 from deckly.domain.exceptions import (
     DocumentNotFoundError,
@@ -62,6 +66,17 @@ async def test_rate_limited_client_is_refused_before_the_body_is_read() -> None:
     assert harness.reads == 0
     assert harness.store.rows == {}
     assert harness.storage.objects == {}
+
+
+async def test_full_upload_gate_refuses_without_spending_the_budget() -> None:
+    harness = DocumentHarness(concurrency=1)
+    await harness.slots.acquire()
+
+    with pytest.raises(UploadCapacityExceededError):
+        await harness.send(pdf_bytes())
+
+    assert harness.limiter.used == {}
+    assert harness.reads == 0
 
 
 async def test_unreachable_limiter_refuses_the_upload_instead_of_admitting_it_unmetered() -> None:

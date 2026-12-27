@@ -7,16 +7,12 @@ from redis.asyncio import Redis
 from deckly.application.exceptions import RateLimitedError
 from deckly.application.ports import Requester
 from deckly.infrastructure.observability.metrics import Metrics, RateLimit
-from deckly.infrastructure.quota import (
-    ADDRESS_LIMIT_REACHED,
-    ADMITTED,
-    CLIENT_LIMIT_REACHED,
-    RESERVE_SCRIPT,
-    address_bucket,
-    parse_reservation,
-)
+from deckly.infrastructure.quota import ADDRESS_LIMIT_REACHED, CLIENT_LIMIT_REACHED, address_bucket
 from deckly.infrastructure.rate_limit import (
+    ADMITTED,
+    RESERVE_SCRIPT,
     bounded_redis,
+    parse_reservation,
     record_rejection,
     seconds_until_window_end,
     window_key,

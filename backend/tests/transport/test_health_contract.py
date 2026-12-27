@@ -12,6 +12,7 @@ from deckly.application.exceptions import UpstreamUnavailableError
 from deckly.application.health import CheckHealth, GenerationCapabilities
 from deckly.application.ports import Quota
 from deckly.domain.generation import SourceKind
+from deckly.infrastructure.observability.http import known_method, route_of
 from deckly.main import API_PREFIX
 from deckly.transport import health
 from deckly.transport.error_handlers import register_error_handlers
@@ -78,7 +79,9 @@ def build_client(
     capabilities: GenerationCapabilities | None = None,
 ) -> TestClient:
     app = FastAPI()
-    register_error_handlers(app, "https://api.example.com/problems")
+    register_error_handlers(
+        app, "https://api.example.com/problems", route_of=route_of, known_method=known_method
+    )
     app.include_router(health.router, prefix=API_PREFIX)
     app.state.check_health = CheckHealth(
         probes=probes,
