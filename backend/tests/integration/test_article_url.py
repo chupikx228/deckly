@@ -23,8 +23,8 @@ from deckly.infrastructure.documents.store import DocumentStatus
 from deckly.infrastructure.moderation.moderator import LlmTopicModerator
 from deckly.infrastructure.queue import TRANSCRIPTION_QUEUE_NAME
 from deckly.infrastructure.quota import address_bucket
-from deckly.infrastructure.rate_limit import KEY_PREFIX as REGENERATION_KEY_PREFIX
 from deckly.infrastructure.recording_url.egress import EgressRefusal
+from deckly.infrastructure.regeneration_limit import REGENERATION_CLIENT_KEY_PREFIX
 from deckly.infrastructure.tables import DocumentRow, GenerationJobRow
 from deckly.infrastructure.upload_limit import (
     ARTICLE_URL_ADDRESS_KEY_PREFIX,
@@ -446,7 +446,9 @@ async def test_note_of_a_deck_generated_from_an_article_is_refused_regeneration_
     assert body["code"] == "DOCUMENT_REGENERATION_UNSUPPORTED"
     pool = await open_queue_pool(settings)
     try:
-        budget_keys = [key async for key in pool.scan_iter(match=f"{REGENERATION_KEY_PREFIX}:{client_id}:*")]
+        budget_keys = [
+            key async for key in pool.scan_iter(match=f"{REGENERATION_CLIENT_KEY_PREFIX}:{client_id}:*")
+        ]
     finally:
         await pool.aclose()
     assert budget_keys == []

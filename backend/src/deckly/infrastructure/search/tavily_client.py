@@ -2,6 +2,7 @@ from collections.abc import Iterable
 
 import httpx2
 
+from deckly.infrastructure.provider_errors import response_error_code
 from deckly.infrastructure.resilience import RETRY_AFTER_HEADER, is_transient_status, parse_retry_after
 from deckly.infrastructure.search.client import (
     SearchEndpoint,
@@ -91,12 +92,13 @@ def error_detail(response: httpx2.Response, withheld: Iterable[str]) -> str:
 def status_error(response: httpx2.Response, withheld: Iterable[str]) -> SearchError:
     status = response.status_code
     message = f"{PROVIDER} answered {status}: {error_detail(response, withheld)}"
+    code = response_error_code(response)
     if status in QUOTA_STATUSES:
-        return SearchQuotaExhaustedError(message)
+        return SearchQuotaExhaustedError(message).answered(status, code)
     if is_transient_status(status):
         retry_after = parse_retry_after(response.headers.get(RETRY_AFTER_HEADER))
-        return SearchUnavailableError(message, retry_after_seconds=retry_after)
-    return SearchRejectedError(message)
+        return SearchUnavailableError(message, retry_after_seconds=retry_after).answered(status, code)
+    return SearchRejectedError(message).answered(status, code)
 
 
 class TavilySearchClient:

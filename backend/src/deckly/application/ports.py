@@ -250,7 +250,7 @@ class NoteRegenerator(Protocol):
 
 
 class RegenerationLimiter(Protocol):
-    async def acquire(self, client_id: UUID, now: datetime) -> None: ...
+    async def acquire(self, requester: Requester, now: datetime) -> None: ...
 
 
 class RegenerationModerator(Protocol):

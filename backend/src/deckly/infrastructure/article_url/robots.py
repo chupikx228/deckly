@@ -4,6 +4,7 @@ from http import HTTPStatus
 from protego import Protego
 
 from deckly.application.exceptions import UpstreamUnavailableError
+from deckly.infrastructure.article_url.reasons import ArticleReason
 
 ROBOTS_PRODUCT = "Deckly"
 ROBOTS_PATH = "/robots.txt"
@@ -43,4 +44,5 @@ def robots_rules(status: int, body: bytes) -> RobotsRules:
         return ALLOW_ALL
     error = RobotsUnreachableError(ROBOTS_RETRY_AFTER_SECONDS)
     error.add_note(f"robots.txt answered HTTP {status}, so the whole site is treated as disallowed")
+    error.add_note(ArticleReason.ROBOTS_ERROR)
     raise error

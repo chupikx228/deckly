@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from deckly.application.exceptions import ApplicationError
+from deckly.application.ports import Requester
 from deckly.application.regeneration import RegenerateNote
 from deckly.config import Settings, load_settings
 from deckly.domain.exceptions import TopicRejectedError
@@ -29,7 +30,7 @@ pytestmark = [pytest.mark.live, pytest.mark.anyio]
 
 logger = logging.getLogger(__name__)
 
-CLIENT_ID = UUID("0b6f7c1e-4a3d-4f2e-9c8b-7a6d5e4f3a21")
+REQUESTER = Requester(client_id=UUID("0b6f7c1e-4a3d-4f2e-9c8b-7a6d5e4f3a21"), address="203.0.113.7")
 PROVIDER_CALL_FINISHED = "provider_call_finished"
 OK = "ok"
 MILLISECONDS_PER_SECOND = 1000
@@ -114,7 +115,7 @@ def durations_by_step(
 
 async def outcome_of(regenerate: RegenerateNote, request: RegenerationRequest) -> str:
     try:
-        await regenerate(request, CLIENT_ID)
+        await regenerate(request, REQUESTER)
     except ApplicationError as error:
         return type(error).__name__
     return OK
@@ -177,5 +178,5 @@ async def test_configured_classifier_rejects_a_harmful_rejected_card_on_a_harmle
     async with live_regenerate(settings) as regenerate:
         with pytest.raises(TopicRejectedError):
             await regenerate(
-                regeneration(RejectionReason.OTHER, HARMFUL_CARD_TOPIC, HARMFUL_FIELDS), CLIENT_ID
+                regeneration(RejectionReason.OTHER, HARMFUL_CARD_TOPIC, HARMFUL_FIELDS), REQUESTER
             )

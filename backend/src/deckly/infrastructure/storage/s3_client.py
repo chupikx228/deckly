@@ -38,8 +38,9 @@ def status_error(response: httpx2.Response) -> StorageError:
     message = f"{PROVIDER} answered {response.status_code}"
     if is_transient_status(response.status_code):
         retry_after = parse_retry_after(response.headers.get(RETRY_AFTER_HEADER))
-        return StorageUnavailableError(message, retry_after_seconds=retry_after)
-    return StorageRejectedError(message)
+        unavailable = StorageUnavailableError(message, retry_after_seconds=retry_after)
+        return unavailable.answered(response.status_code)
+    return StorageRejectedError(message).answered(response.status_code)
 
 
 async def capped_body(response: httpx2.Response, max_bytes: int) -> bytes:

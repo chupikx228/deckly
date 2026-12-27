@@ -58,6 +58,7 @@ DEFAULT_CHAT_REQUEST_MODERATION_TIMEOUT_SECONDS = 3.5
 DEFAULT_CHAT_MODEL_TIMEOUT_SECONDS = 11.0
 DEFAULT_CHAT_REPLY_MODERATION_TIMEOUT_SECONDS = 2.75
 DEFAULT_CHAT_MODEL_MAX_OUTPUT_TOKENS = 4_000
+DEFAULT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW = 120
 DEFAULT_CHAT_TURNS_PER_WINDOW = 60
 DEFAULT_CHAT_TURNS_PER_ADDRESS_PER_WINDOW = 240
 DEFAULT_CHAT_TURN_WINDOW_SECONDS = 60 * 60
@@ -446,6 +447,7 @@ class LimitSettings(BaseSettings):
     generation_job_timeout_seconds: PositiveInt
     regenerate_note_timeout_seconds: PositiveInt
     note_regenerations_per_window: PositiveInt
+    note_regenerations_per_address_per_window: PositiveInt = DEFAULT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW
     note_regeneration_window_seconds: PositiveInt
     document_max_bytes: Annotated[int, Field(ge=1, le=MAX_DOCUMENT_BYTES)]
     document_uploads_per_window: PositiveInt
@@ -529,6 +531,13 @@ class LimitSettings(BaseSettings):
     def require_address_limit_to_be_coarser(self) -> Self:
         if self.generation_jobs_per_address_per_day < self.generation_jobs_per_day:
             message = "the per-address generation limit must be at least the per-client limit"
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def require_regeneration_address_limit_to_be_coarser(self) -> Self:
+        if self.note_regenerations_per_address_per_window < self.note_regenerations_per_window:
+            message = "the per-address note regeneration limit must be at least the per-client limit"
             raise ValueError(message)
         return self
 

@@ -14,6 +14,7 @@ from deckly.infrastructure.llm.client import (
     redact_credentials,
     status_error,
 )
+from deckly.infrastructure.provider_errors import response_error_code
 from deckly.infrastructure.resilience import RETRY_AFTER_HEADER, parse_retry_after
 
 PROVIDER = "Gemini"
@@ -175,7 +176,7 @@ class GeminiLlmClient:
                 response.status_code,
                 redact_credentials(response.text, self._endpoint.api_key),
                 retry_hint(response),
-            )
+            ).coded(response_error_code(response))
         return reply_from(response)
 
     async def aclose(self) -> None:

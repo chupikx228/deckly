@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from deckly.application.exceptions import RateLimitedError
 from deckly.application.pipeline import RunGeneration
+from deckly.application.ports import Requester
 from deckly.config import Settings
 from deckly.domain.job import STAGE_ORDER, FailureCode, JobStage
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
@@ -26,7 +27,6 @@ from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.database import create_engine
 from deckly.infrastructure.job_store import PostgresJobStore
-from deckly.infrastructure.llm.client import REDACTED
 from deckly.infrastructure.llm.resilient import ResilientLlmClient
 from deckly.infrastructure.media.commons_client import CommonsImageSearchClient
 from deckly.infrastructure.media.fetcher import CommonsMediaFetcher
@@ -34,7 +34,7 @@ from deckly.infrastructure.moderation.image_judge import LlmCandidateJudge
 from deckly.infrastructure.moderation.moderator import LlmContentModerator
 from deckly.infrastructure.observability.metrics import MODERATION_GATE
 from deckly.infrastructure.observability.runtime import Observability, create_observability
-from deckly.infrastructure.rate_limit import RedisRegenerationLimiter, RegenerationWindow
+from deckly.infrastructure.regeneration_limit import RedisRegenerationLimiter, RegenerationWindow
 from deckly.infrastructure.resilience import ProviderOperation, RetryPolicy
 from deckly.infrastructure.result_cache import RedisResultCache, ResultCacheLimits, cache_key
 from deckly.infrastructure.search.client import SearchEndpoint
@@ -411,7 +411,8 @@ async def test_no_secret_topic_or_generated_content_reaches_the_logs_or_spans(
     if status is HTTPStatus.BAD_REQUEST:
         [failed] = lifecycle.logs.named("generation_failed")
         assert failed["failure_code"] == FailureCode.GENERATION_FAILED
-        assert f"could not search for '{REDACTED}' with key {REDACTED}" in str(failed["exception"])
+        assert "SearchRejectedError status=400" in str(failed["exception"])
+        assert "could not search for" not in lifecycle.logs.text
 
 
 @pytest.mark.usefixtures("restored_logging")
@@ -448,16 +449,25 @@ async def test_a_rate_limit_rejection_is_counted_under_the_limit_that_tripped(
 
 async def test_a_note_regeneration_rejection_is_counted(queue_pool: ArqRedis) -> None:
     worker = create_observability(TEST_SERVICE_NAME, "none", io.StringIO())
-    limiter = RedisRegenerationLimiter(
-        queue_pool, RegenerationWindow(limit=1, window_seconds=60, command_timeout_seconds=2), worker.metrics
+    window = RegenerationWindow(
+        regenerations_per_client=1,
+        regenerations_per_address=2,
+        window_seconds=60,
+        command_timeout_seconds=2,
     )
-    client_id, now = uuid4(), datetime.now(UTC)
+    limiter = RedisRegenerationLimiter(queue_pool, window, worker.metrics)
+    address, now = f"test-{uuid4()}", datetime.now(UTC)
+    first = Requester(client_id=uuid4(), address=address)
 
-    await limiter.acquire(client_id, now)
+    await limiter.acquire(first, now)
     with pytest.raises(RateLimitedError):
-        await limiter.acquire(client_id, now)
+        await limiter.acquire(first, now)
+    await limiter.acquire(Requester(client_id=uuid4(), address=address), now)
+    with pytest.raises(RateLimitedError):
+        await limiter.acquire(Requester(client_id=uuid4(), address=address), now)
 
-    assert sample(worker, "deckly_rate_limit_rejections_total", limit="note_regeneration") == 1
+    for limit in ("note_regeneration", "note_regeneration_address"):
+        assert sample(worker, "deckly_rate_limit_rejections_total", limit=limit) == 1
 
 
 async def test_database_errors_never_carry_the_values_that_were_bound(settings: Settings) -> None:

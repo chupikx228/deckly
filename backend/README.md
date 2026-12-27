@@ -591,10 +591,15 @@ model's); breaker state is per process, so it is not shared with the worker's. T
 `DECKLY_REGENERATE_SEARCH_MAX_RESULTS` pages of `DECKLY_REGENERATE_SEARCH_MAX_SOURCE_CHARACTERS`,
 so the prompt stays small enough for a quick reply.
 
-The budget is a fixed-window counter in Redis per `X-Client-Id`
-(`infrastructure/rate_limit.py`, `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW` per
-`DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`), separate from the job quota. If Redis cannot
-be reached, regeneration fails closed with 503 rather than running unmetered.
+The budget is a pair of fixed-window counters in Redis (`infrastructure/regeneration_limit.py`),
+separate from the job quota: `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW` (30) per `X-Client-Id` and,
+because a client chooses that id itself, `DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW`
+(120) per network address, both over `DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`. Startup fails
+if the address limit is below the client one. The address is the same one the job quota counts
+(see "Quota"). One Lua script, the job quota's, checks both counters and spends only when both
+pass, so retrying a rejected call cannot use up an address that others share. Rejections are
+counted as `note_regeneration` or `note_regeneration_address`. If Redis cannot be reached,
+regeneration fails closed with 503 rather than running unmetered.
 
 ## Chat turns
 
@@ -1043,21 +1048,42 @@ through the real app, runs it through the worker entry point with Tavily and Com
 over mock HTTP, and asserts the complete ordered list of lines carrying that `job_id`, that they
 all share the trace of the `POST`, and that the request and admission lines carry the client.
 
-What is never logged: API keys (redacted from provider error text, and the Anthropic SDK error is
-not chained into the traceback because its message is the raw error body), the topic,
-`instructions` and generated text (adapters log counts only; the search query is redacted from
-Tavily error text), SQL parameters (`hide_parameters=True` on the engine), client IP addresses
-(uvicorn's access log is off; `http_request_finished` replaces it), query strings and path values
-(the route template is logged instead, and a method outside the standard set is logged as
-`_OTHER`), and the URLs HTTP clients request (`httpx`/`httpx2` are
-raised to `WARNING`, since Commons search URLs carry search terms taken from generated cards). The
-`anthropic` logger is held at `WARNING` too, because the SDK logs whole requests, prompt included, at
-`DEBUG`. For a chat turn nothing the user or the model wrote is logged in any form, and
-`chat_provider_fault` names the error type only. The older `moderation_failed` and `provider_fault`
-lines keep their traceback, whose message holds up to 500 characters of the provider's error body; that
-body can echo a prompt, so the chat path does not use them. One
-known residue: a Commons API error copies up to 500 characters of the provider's `info` text into
-the exception, and that text can echo search terms.
+What is never logged: API keys, the topic, `instructions` and generated text (adapters log counts
+only), the text of any exception, SQL parameters (`hide_parameters=True` on the engine), client IP
+addresses (uvicorn's access log is off; `http_request_finished` replaces it), query strings and path
+values (the route template is logged instead, and a method outside the standard set is logged as
+`_OTHER`), and the URLs HTTP clients request (`httpx`/`httpx2` are raised to `WARNING`, since Commons
+search URLs carry search terms taken from generated cards). The `anthropic` logger is held at
+`WARNING` too, because the SDK logs whole requests, prompt included, at `DEBUG`.
+
+#### Exceptions in logs
+
+A provider's error text can repeat the request it rejected, so no exception message reaches a log
+line. `JsonFormatter` enforces this for every record, including those written by arq, uvicorn and
+other libraries:
+
+- `exception` holds the traceback of the whole chain (causes, contexts and exception groups): file,
+  line, function and source line for each frame, then the class name. Messages and notes are left out.
+- An exception passed to a log call, as the message, an argument or an `extra` value, is replaced by
+  its class name.
+- An error answer from the LLM, search, Commons or storage provider adds `status=` (the HTTP status)
+  and, when the response body has one that is a short token (lowercase letters, digits, `_`, `.`,
+  `-`, at most 64 characters), `code=`. Anything else is omitted, which includes the upper-case codes
+  Gemini and S3 use.
+- `article_url_fetch_failed` and `recording_url_fetch_failed` carry `outcome`, the exception class in
+  `error` and a `reason` from a fixed vocabulary (`ArticleReason`, `RecordingReason`), `unclassified`
+  when nothing matches. They hold no URL, host, extractor text or yt-dlp text.
+
+What this costs: the wording of an error is gone, so a failure that shares its class, status and code
+with another can only be told apart by its frames, or by reproducing it.
+
+Two things the formatter cannot remove, because the library turns the exception into a plain string
+before logging it:
+
+- asyncio's "Task exception was never retrieved" (and its other event-loop error reports) puts the
+  `repr` of the exception, message included, into the log message.
+- A failure while the API starts up is logged by uvicorn as a ready-made traceback string. No request
+  has been served at that point.
 
 ### Metrics
 

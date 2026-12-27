@@ -243,6 +243,7 @@ LIMIT_ENVIRONMENT = {
     "DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS": "300",
     "DECKLY_LIMIT_REGENERATE_NOTE_TIMEOUT_SECONDS": "10",
     "DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW": "30",
+    "DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW": "120",
     "DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS": "3600",
     "DECKLY_LIMIT_DOCUMENT_MAX_BYTES": "26214400",
     "DECKLY_LIMIT_DOCUMENT_UPLOADS_PER_WINDOW": "10",
@@ -974,7 +975,11 @@ def test_regenerate_source_character_limit_too_small_to_keep_any_page_is_rejecte
 
 @pytest.mark.parametrize(
     "variable",
-    ["DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW", "DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS"],
+    [
+        "DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW",
+        "DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW",
+        "DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS",
+    ],
 )
 @pytest.mark.parametrize("value", ["0", "-1"])
 def test_regeneration_rate_limit_must_be_positive(
@@ -3169,6 +3174,29 @@ def test_a_shorter_chat_turn_needs_shorter_steps(clean_environment: pytest.Monke
 def test_a_chat_turn_cannot_outlast_the_contract(clean_environment: pytest.MonkeyPatch, value: str) -> None:
     with pytest.raises(ValidationError, match="chat_turn_timeout_seconds"):
         limit_settings_with(clean_environment, DECKLY_LIMIT_CHAT_TURN_TIMEOUT_SECONDS=value)
+
+
+def test_per_address_regeneration_limit_ships_four_times_coarser_than_the_per_client_one(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    clean_environment.delenv("DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW", raising=False)
+
+    limits = limit_settings_with(clean_environment)
+
+    assert limits.note_regenerations_per_window == 30
+    assert limits.note_regenerations_per_address_per_window == 120
+
+
+def test_per_address_regeneration_limit_below_the_per_client_one_is_rejected(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    equal = limit_settings_with(
+        clean_environment, DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW="30"
+    )
+    assert equal.note_regenerations_per_address_per_window == equal.note_regenerations_per_window
+
+    with pytest.raises(ValidationError, match="per-address note regeneration limit"):
+        limit_settings_with(clean_environment, DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW="29")
 
 
 def test_per_address_chat_limit_below_the_per_client_one_is_rejected(

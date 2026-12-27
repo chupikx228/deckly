@@ -822,12 +822,16 @@ be checked because Redis does not answer in time, `POST /generations` is refused
 `503 UPSTREAM_UNAVAILABLE` rather than accepted unmetered.
 
 `POST /notes/regenerate` has its own, separate budget and does not use up the job quota. It is
-counted per `X-Client-Id` in fixed windows: by default 30 regenerations per hour
-(`DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW`, `DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`).
-The window starts on the clock, not at the first call, so a client can make up to twice the limit
-across a window boundary. Every call that passes request validation counts, including one that
-then fails upstream. Over the budget, the call is rejected with `429 RATE_LIMITED` and
-`retryAfterSeconds` until the window resets. This budget is not reported in `quota`.
+counted in fixed windows both per `X-Client-Id` and, as a backstop against rotated client ids, per
+network address (IPv6 grouped by /56): by default 30 regenerations per hour per client and 120 per
+hour per address (`DECKLY_LIMIT_NOTE_REGENERATIONS_PER_WINDOW`,
+`DECKLY_LIMIT_NOTE_REGENERATIONS_PER_ADDRESS_PER_WINDOW`,
+`DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`). The window starts on the clock, not at the first
+call, so up to twice a limit can be made across a window boundary. A call counts when it passes
+request validation and both budgets have room, including one that then fails upstream; a call
+rejected by either budget counts against neither. Over either budget, the call is rejected with
+`429 RATE_LIMITED` and `retryAfterSeconds` until the window resets. This budget is not reported in
+`quota`.
 
 `POST /chat/turn` has a budget of its own, separate from regeneration, because one conversation can
 take more turns than the 30 regenerations: by default 60 turns per hour per `X-Client-Id` and, as a

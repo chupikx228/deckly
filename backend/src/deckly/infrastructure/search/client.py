@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from deckly.infrastructure.provider_errors import ProviderAnswer
 from deckly.infrastructure.resilience import PersistentError, TransientError
 
 
@@ -31,7 +32,7 @@ class SearchClient(Protocol):
     async def aclose(self) -> None: ...
 
 
-class SearchError(Exception):
+class SearchError(ProviderAnswer, Exception):
     pass
 
 

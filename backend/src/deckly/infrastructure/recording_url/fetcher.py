@@ -17,6 +17,7 @@ from deckly.domain.exceptions import (
     RecordingUnavailableError,
 )
 from deckly.domain.recording_url import YouTubeVideo
+from deckly.infrastructure.failure_reasons import noted_reason
 from deckly.infrastructure.observability.metrics import Metrics
 from deckly.infrastructure.recording_url.egress import (
     EgressLimits,
@@ -58,32 +59,54 @@ EXPECTED_PROTOCOL = "https"
 MAX_TITLE_CHARACTERS = 200
 PATH_SEPARATORS = ("/", "\\")
 TITLE_SEPARATOR_REPLACEMENT = "-"
-MAX_LOGGED_ERROR_CHARACTERS = 300
-BLOCKED_MARKERS = (
-    "not a bot",
-    "http error 429",
-    "too many requests",
-)
+
+
+class RecordingReason(StrEnum):
+    BOT_CHECK = "bot_check"
+    RATE_LIMITED = "rate_limited"
+    PRIVATE = "private"
+    REMOVED = "removed"
+    MEMBERS_ONLY = "members_only"
+    AGE_RESTRICTED = "age_restricted"
+    GEO_BLOCKED = "geo_blocked"
+    NOT_STARTED = "not_started"
+    FORMAT_UNAVAILABLE = "format_unavailable"
+    ACCOUNT_TERMINATED = "account_terminated"
+    COPYRIGHT = "copyright"
+    UNAVAILABLE = "unavailable"
+    WRONG_VIDEO = "wrong_video"
+    NOT_PLAYABLE = "not_playable"
+    NO_DURATION = "no_duration"
+    NO_AUDIO_STREAM = "no_audio_stream"
+    UNREADABLE_OUTPUT = "unreadable_output"
+    UNCLASSIFIED = "unclassified"
+
+
+BLOCKED_MARKERS: Mapping[str, RecordingReason] = {
+    "not a bot": RecordingReason.BOT_CHECK,
+    "http error 429": RecordingReason.RATE_LIMITED,
+    "too many requests": RecordingReason.RATE_LIMITED,
+}
 RATE_LIMIT_WARNING_MARKERS = ("http error 429",)
-UNAVAILABLE_MARKERS = (
-    "video unavailable",
-    "this video is unavailable",
-    "this video is not available",
-    "private video",
-    "has been removed",
-    "members-only",
-    "join this channel",
-    "confirm your age",
-    "age-restricted",
-    "inappropriate for some users",
-    "not available in your country",
-    "geo restricted",
-    "live event will begin",
-    "premieres in",
-    "requested format is not available",
-    "account associated with this video has been terminated",
-    "copyright",
-)
+UNAVAILABLE_MARKERS: Mapping[str, RecordingReason] = {
+    "private video": RecordingReason.PRIVATE,
+    "has been removed": RecordingReason.REMOVED,
+    "members-only": RecordingReason.MEMBERS_ONLY,
+    "join this channel": RecordingReason.MEMBERS_ONLY,
+    "confirm your age": RecordingReason.AGE_RESTRICTED,
+    "age-restricted": RecordingReason.AGE_RESTRICTED,
+    "inappropriate for some users": RecordingReason.AGE_RESTRICTED,
+    "not available in your country": RecordingReason.GEO_BLOCKED,
+    "geo restricted": RecordingReason.GEO_BLOCKED,
+    "live event will begin": RecordingReason.NOT_STARTED,
+    "premieres in": RecordingReason.NOT_STARTED,
+    "requested format is not available": RecordingReason.FORMAT_UNAVAILABLE,
+    "account associated with this video has been terminated": RecordingReason.ACCOUNT_TERMINATED,
+    "copyright": RecordingReason.COPYRIGHT,
+    "video unavailable": RecordingReason.UNAVAILABLE,
+    "this video is unavailable": RecordingReason.UNAVAILABLE,
+    "this video is not available": RecordingReason.UNAVAILABLE,
+}
 
 
 class FetchOutcome(StrEnum):
@@ -122,32 +145,39 @@ def outcome_of(error: Exception) -> FetchOutcome:
     return FetchOutcome.FAILED
 
 
-def upstream_failure(message: str) -> UpstreamUnavailableError:
+def upstream_failure(message: str, reason: RecordingReason | None = None) -> UpstreamUnavailableError:
     error = UpstreamUnavailableError(FETCH_RETRY_AFTER_SECONDS)
     error.add_note(message)
+    if reason is not None:
+        error.add_note(reason)
     return error
+
+
+def unplayable(message: str, reason: RecordingReason) -> RecordingUnavailableError:
+    error = RecordingUnavailableError(message)
+    error.add_note(reason)
+    return error
+
+
+def reason_in(text: str, markers: Mapping[str, RecordingReason]) -> RecordingReason | None:
+    return next((reason for marker, reason in markers.items() if marker in text), None)
 
 
 def classify(completed: Completed) -> Exception:
     error = completed.error.lower()
-    rate_limit_warnings = [
-        warning
-        for warning in completed.warnings
-        if any(marker in warning.lower() for marker in RATE_LIMIT_WARNING_MARKERS)
-    ]
-    failure: Exception
-    if rate_limit_warnings or any(marker in error for marker in BLOCKED_MARKERS):
-        failure = RecordingBlockedError(FETCH_RETRY_AFTER_SECONDS)
-    elif any(marker in error for marker in UNAVAILABLE_MARKERS):
-        failure = RecordingUnavailableError(
-            "the video cannot be fetched: it is private, removed or restricted"
-        )
-    else:
-        failure = UpstreamUnavailableError(FETCH_RETRY_AFTER_SECONDS)
-    failure.add_note(f"yt-dlp exited with {completed.returncode}: {completed.error}")
-    for warning in rate_limit_warnings:
-        failure.add_note(warning)
-    return failure
+    rate_limited = any(
+        marker in warning.lower() for warning in completed.warnings for marker in RATE_LIMIT_WARNING_MARKERS
+    )
+    blocked = RecordingReason.RATE_LIMITED if rate_limited else reason_in(error, BLOCKED_MARKERS)
+    unavailable = reason_in(error, UNAVAILABLE_MARKERS)
+    if blocked is not None:
+        failure: Exception = RecordingBlockedError(FETCH_RETRY_AFTER_SECONDS)
+        failure.add_note(blocked)
+        return failure
+    if unavailable is not None:
+        message = "the video cannot be fetched: it is private, removed or restricted"
+        return unplayable(message, unavailable)
+    return UpstreamUnavailableError(FETCH_RETRY_AFTER_SECONDS)
 
 
 def check_run(completed: Completed, session: EgressSession, max_bytes: int) -> None:
@@ -170,19 +200,19 @@ class FetchLimits:
 def check_metadata(info: VideoInfo, video: YouTubeVideo, limits: FetchLimits) -> None:
     if info.id != video.video_id:
         message = "yt-dlp described a different video than the one requested"
-        raise upstream_failure(message)
+        raise upstream_failure(message, RecordingReason.WRONG_VIDEO)
     if info.live_status not in PLAYABLE_LIVE_STATUSES:
         message = "the video is a live stream, a premiere or not yet processed"
-        raise RecordingUnavailableError(message)
+        raise unplayable(message, RecordingReason.NOT_PLAYABLE)
     if info.duration is None or info.duration <= 0:
         message = "the video has no known duration"
-        raise RecordingUnavailableError(message)
+        raise unplayable(message, RecordingReason.NO_DURATION)
     if info.duration > limits.max_duration_seconds:
         message = f"the recording is longer than the {limits.max_duration_seconds} second limit"
         raise RecordingTooLongError(message)
     if info.ext != DOWNLOAD_EXTENSION or info.protocol != EXPECTED_PROTOCOL:
         message = "the video has no audio-only M4A stream"
-        raise RecordingUnavailableError(message)
+        raise unplayable(message, RecordingReason.NO_AUDIO_STREAM)
     expected_bytes = info.expected_bytes
     if expected_bytes is not None and expected_bytes > limits.max_bytes:
         message = f"the recording is {expected_bytes} bytes, over the {limits.max_bytes} byte limit"
@@ -206,7 +236,7 @@ def read_download(path: Path, max_bytes: int) -> bytes:
             content = file.read(max_bytes + 1)
     except OSError as error:
         message = "yt-dlp finished without writing the recording"
-        raise upstream_failure(message) from error
+        raise upstream_failure(message, RecordingReason.UNREADABLE_OUTPUT) from error
     if len(content) > max_bytes:
         message = f"the recording is over the {max_bytes} byte limit"
         raise DocumentTooLargeError(message)
@@ -251,7 +281,7 @@ class YtDlpRecordingFetcher:
         try:
             info = await asyncio.to_thread(read_info, workdir / PROBE_INFO)
         except UnreadableInfoError as error:
-            raise upstream_failure(str(error)) from error
+            raise upstream_failure(str(error), RecordingReason.UNREADABLE_OUTPUT) from error
         check_metadata(info, video, self.limits)
         return info
 
@@ -269,8 +299,11 @@ class YtDlpRecordingFetcher:
         if error is None:
             logger.info("recording_url_fetched", extra=context)
             return
-        detail = " ".join(getattr(error, "__notes__", ()))[:MAX_LOGGED_ERROR_CHARACTERS]
-        logger.warning("recording_url_fetch_failed", extra={**context, "detail": detail or str(error)})
+        reason = noted_reason(error, RecordingReason, RecordingReason.UNCLASSIFIED)
+        logger.warning(
+            "recording_url_fetch_failed",
+            extra={**context, "reason": reason, "error": type(error).__name__},
+        )
 
 
 def egress_limits(max_bytes: int) -> EgressLimits:

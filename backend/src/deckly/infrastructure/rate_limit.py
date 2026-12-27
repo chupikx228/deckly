@@ -3,27 +3,16 @@ import logging
 import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from uuid import UUID
 
-from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from deckly.application.exceptions import RateLimitedError, UpstreamUnavailableError
+from deckly.application.exceptions import UpstreamUnavailableError
 from deckly.infrastructure.observability.metrics import Metrics, RateLimit
 
 logger = logging.getLogger(__name__)
 
-KEY_PREFIX = "deckly:regenerate-note"
 MIN_RETRY_AFTER_SECONDS = 1
-
-
-@dataclass(frozen=True, slots=True)
-class RegenerationWindow:
-    limit: int
-    window_seconds: int
-    command_timeout_seconds: float
 
 
 def window_index(now: datetime, window_seconds: int) -> int:
@@ -63,23 +52,3 @@ async def bounded_redis(event: str, timeout_seconds: float) -> AsyncIterator[Non
     except (RedisError, OSError, TimeoutError) as error:
         logger.warning(event, extra={"error": type(error).__name__})
         raise UpstreamUnavailableError(MIN_RETRY_AFTER_SECONDS) from error
-
-
-class RedisRegenerationLimiter:
-    def __init__(self, redis: Redis, window: RegenerationWindow, metrics: Metrics) -> None:
-        self._redis = redis
-        self._window = window
-        self._metrics = metrics
-
-    async def acquire(self, client_id: UUID, now: datetime) -> None:
-        key = window_key(KEY_PREFIX, client_id, now, self._window.window_seconds)
-        async with (
-            bounded_redis("regeneration_limit_unavailable", self._window.command_timeout_seconds),
-            self._redis.pipeline(transaction=True) as pipeline,
-        ):
-            pipeline.incr(key)
-            pipeline.expire(key, self._window.window_seconds)
-            count, _ = await pipeline.execute()
-        if require_count(count, "INCR") > self._window.limit:
-            record_rejection(self._metrics, RateLimit.NOTE_REGENERATION)
-            raise RateLimitedError(seconds_until_window_end(now, self._window.window_seconds))

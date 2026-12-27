@@ -5,6 +5,7 @@ import time
 import pytest
 
 from deckly.application.exceptions import NoValidContentError, RateLimitedError, UpstreamUnavailableError
+from deckly.application.ports import Requester
 from deckly.application.regeneration import TIMED_OUT_RETRY_AFTER_SECONDS
 from deckly.domain.exceptions import TopicRejectedError
 from deckly.domain.notes.note_type import NoteType
@@ -20,7 +21,7 @@ from tests.fakes import (
 
 pytestmark = pytest.mark.anyio
 
-CLIENT_ID = job_id(42)
+REQUESTER = Requester(client_id=job_id(42), address="203.0.113.7")
 GUARD_SECONDS = 0.05
 PROMPT_RETURN_SECONDS = 1.0
 REGENERATION_LOGGER = "deckly.application.regeneration"
@@ -41,12 +42,12 @@ async def test_note_is_regenerated_from_freshly_searched_material() -> None:
     harness = RegenerationHarness()
     request = regeneration_request(NoteType.CLOZE)
 
-    note = await harness.regenerate(request, CLIENT_ID)
+    note = await harness.regenerate(request, REQUESTER)
 
     providers = harness.providers
     assert note is providers.note
     assert providers.steps == list(RegenerationStep)
-    assert providers.acquired == [(CLIENT_ID, harness.now)]
+    assert providers.acquired == [(REQUESTER, harness.now)]
     request_id, search = providers.searched[0]
     assert search == SourceQuery(topic="Road signs", language="ru")
     assert providers.parsed == [(request_id, PAGES)]
@@ -58,8 +59,8 @@ async def test_note_is_regenerated_from_freshly_searched_material() -> None:
 async def test_each_call_gets_its_own_request_id() -> None:
     harness = RegenerationHarness()
 
-    await harness.regenerate(regeneration_request(), CLIENT_ID)
-    await harness.regenerate(regeneration_request(), CLIENT_ID)
+    await harness.regenerate(regeneration_request(), REQUESTER)
+    await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert [request_id for request_id, _ in harness.providers.searched] == [job_id(1), job_id(2)]
 
@@ -69,7 +70,7 @@ async def test_rate_limited_client_is_refused_before_any_provider_is_called() ->
     harness.providers.failures[RegenerationStep.LIMIT] = RateLimitedError(120)
 
     with pytest.raises(RateLimitedError) as raised:
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert raised.value.retry_after_seconds == 120
     assert harness.providers.steps == [RegenerationStep.LIMIT]
@@ -81,7 +82,7 @@ async def test_upstream_outage_at_any_step_is_reported_as_unavailable(step: Rege
     harness.providers.failures[step] = UpstreamUnavailableError(3)
 
     with pytest.raises(UpstreamUnavailableError) as raised:
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert raised.value.retry_after_seconds == 3
 
@@ -91,7 +92,7 @@ async def test_no_valid_note_is_reported_as_such() -> None:
     harness.providers.failures[RegenerationStep.GENERATE] = NoValidContentError("all dropped")
 
     with pytest.raises(NoValidContentError):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
 
 @pytest.mark.parametrize("step", list(RegenerationStep))
@@ -106,7 +107,7 @@ async def test_step_that_hangs_is_cut_off_by_the_overall_guard_and_cancelled(
         caplog.at_level(logging.WARNING, logger=REGENERATION_LOGGER),
         pytest.raises(UpstreamUnavailableError) as raised,
     ):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert time.monotonic() - started < PROMPT_RETURN_SECONDS
     assert raised.value.retry_after_seconds == TIMED_OUT_RETRY_AFTER_SECONDS
@@ -120,7 +121,7 @@ async def test_timeout_raised_inside_a_step_is_reported_as_unavailable() -> None
     harness.providers.failures[RegenerationStep.SEARCH] = TimeoutError()
 
     with pytest.raises(UpstreamUnavailableError):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
 
 async def test_unexpected_failure_is_not_disguised() -> None:
@@ -128,7 +129,7 @@ async def test_unexpected_failure_is_not_disguised() -> None:
     harness.providers.failures[RegenerationStep.PARSE] = RuntimeError("bug")
 
     with pytest.raises(RuntimeError, match="bug"):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
 
 async def test_caller_cancellation_is_not_turned_into_an_error() -> None:
@@ -140,7 +141,7 @@ async def test_caller_cancellation_is_not_turned_into_an_error() -> None:
         await hang()
 
     harness.providers.during[RegenerationStep.GENERATE] = hang_once_reached
-    task = asyncio.create_task(harness.regenerate(regeneration_request(), CLIENT_ID))
+    task = asyncio.create_task(harness.regenerate(regeneration_request(), REQUESTER))
     await reached.wait()
 
     task.cancel()
@@ -160,7 +161,7 @@ async def test_rejected_request_is_refused_before_any_material_is_parsed(
         caplog.at_level(logging.INFO, logger=REGENERATION_LOGGER),
         pytest.raises(TopicRejectedError),
     ):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert harness.providers.steps == [
         RegenerationStep.LIMIT,
@@ -178,7 +179,7 @@ async def test_rejected_request_does_not_wait_for_a_slow_search() -> None:
     started = time.monotonic()
 
     with pytest.raises(TopicRejectedError):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert time.monotonic() - started < PROMPT_RETURN_SECONDS
     assert harness.providers.cancelled == [RegenerationStep.SEARCH]
@@ -191,7 +192,7 @@ async def test_failed_search_does_not_wait_for_a_slow_request_check() -> None:
     started = time.monotonic()
 
     with pytest.raises(UpstreamUnavailableError) as raised:
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert time.monotonic() - started < PROMPT_RETURN_SECONDS
     assert raised.value.retry_after_seconds == 3
@@ -212,7 +213,7 @@ async def test_request_check_runs_while_the_search_is_still_waiting() -> None:
     harness.providers.during[RegenerationStep.SCREEN_REQUEST] = signal_screened
 
     note = await asyncio.wait_for(
-        harness.regenerate(regeneration_request(), CLIENT_ID), PROMPT_RETURN_SECONDS
+        harness.regenerate(regeneration_request(), REQUESTER), PROMPT_RETURN_SECONDS
     )
 
     assert note is harness.providers.note
@@ -226,7 +227,7 @@ async def test_blocked_note_is_no_valid_content_and_never_returned(caplog: pytes
         caplog.at_level(logging.WARNING, logger=REGENERATION_LOGGER),
         pytest.raises(NoValidContentError),
     ):
-        await harness.regenerate(regeneration_request(), CLIENT_ID)
+        await harness.regenerate(regeneration_request(), REQUESTER)
 
     assert harness.providers.steps == ORDER
     assert [record.message for record in caplog.records] == ["regenerated_note_blocked"]

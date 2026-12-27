@@ -34,6 +34,7 @@ from tests.fake_ytdlp import (
     video_info,
 )
 from tests.fakes import fresh_metrics
+from tests.logs import captured_json_logs
 from tests.recording_files import FIXTURES
 
 pytestmark = pytest.mark.anyio
@@ -459,3 +460,34 @@ def test_production_invocation_runs_the_installed_yt_dlp_in_isolated_mode() -> N
     invocation = YtDlpInvocation(deno_path=FAKE_DENO, socket_timeout_seconds=15)
 
     assert invocation.command[1:] == ("-I", "-m", "yt_dlp")
+
+
+@pytest.mark.parametrize(
+    ("stderr", "logged"),
+    [
+        ("ERROR: Sign in to confirm you're not a bot", ("blocked", "bot_check", "RecordingBlockedError")),
+        ("ERROR: [youtube] x: Private video", ("unavailable", "private", "RecordingUnavailableError")),
+        (
+            "ERROR: Video unavailable. This video has been removed by the uploader",
+            ("unavailable", "removed", "RecordingUnavailableError"),
+        ),
+        ("ERROR: Video unavailable", ("unavailable", "unavailable", "RecordingUnavailableError")),
+        ("ERROR: something nobody has seen before", ("failed", "unclassified", "UpstreamUnavailableError")),
+    ],
+)
+async def test_a_failed_fetch_logs_a_category_and_none_of_what_yt_dlp_printed(
+    tmp_path: Path, stderr: str, logged: tuple[str, str, str]
+) -> None:
+    outcome, reason, error = logged
+    marker = "https://www.youtube.com/watch?v=echoedmarker"
+    fake = FakeYtDlp(tmp_path, {"stderr": f"{stderr} {marker}\n", "exit": 1}, good_download())
+
+    with captured_json_logs() as logs, pytest.raises((UpstreamUnavailableError, RecordingUnavailableError)):
+        await fake_fetcher(fake, metrics=fresh_metrics()).fetch(VIDEO)
+
+    [failure] = logs.named("recording_url_fetch_failed")
+    assert (failure["outcome"], failure["reason"]) == (outcome, reason)
+    assert str(failure["error"]).endswith(error)
+    assert "detail" not in failure
+    assert marker not in logs.text
+    assert stderr not in logs.text

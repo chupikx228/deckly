@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from deckly.domain.exceptions import ArticleUnavailableError
 from deckly.infrastructure.article_url.extracted import ExtractedArticle
+from deckly.infrastructure.article_url.reasons import ArticleReason
 from deckly.infrastructure.transcription.process import Stop, supervise
 
 EXTRACTOR_MODULE = "deckly.infrastructure.article_url.extractor"
@@ -23,9 +24,10 @@ CHARSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,39}")
 REQUIRED_MODULES = ("trafilatura",)
 
 
-def unreadable(detail: str) -> ArticleUnavailableError:
+def unreadable(detail: str, reason: ArticleReason) -> ArticleUnavailableError:
     error = ArticleUnavailableError("the page could not be read")
     error.add_note(detail)
+    error.add_note(reason)
     return error
 
 
@@ -103,15 +105,15 @@ class SubprocessArticleExtractor:
                     )
             except TimeoutError as error:
                 message = f"the article extractor did not finish within {self.deadline_seconds} seconds"
-                raise unreadable(message) from error
+                raise unreadable(message, ArticleReason.EXTRACTOR_TIMEOUT) from error
         if finished.output is None:
             message = f"the article extractor wrote more than {limit} bytes"
-            raise unreadable(message)
+            raise unreadable(message, ArticleReason.EXTRACTOR_OVERFLOW)
         if finished.returncode != 0:
             message = f"the article extractor exited {finished.returncode}: {finished.last_error_line}"
-            raise unreadable(message)
+            raise unreadable(message, ArticleReason.EXTRACTOR_EXIT)
         try:
             return ExtractedArticle.model_validate_json(finished.output)
         except ValidationError as error:
             message = "the article extractor answered in an unexpected shape"
-            raise unreadable(message) from error
+            raise unreadable(message, ArticleReason.EXTRACTOR_OUTPUT) from error

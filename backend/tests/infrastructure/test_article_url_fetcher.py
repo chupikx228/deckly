@@ -17,7 +17,6 @@ from deckly.domain.exceptions import (
 from deckly.infrastructure.article_url.extracted import MAX_PAGE_NODES, ExtractedArticle
 from deckly.infrastructure.article_url.fetcher import (
     FETCH_RETRY_AFTER_SECONDS,
-    MAX_LOGGED_ERROR_CHARACTERS,
     MAX_PAGE_BYTES,
     MAX_REDIRECTS,
     NO_SECURE_ANSWER_MESSAGE,
@@ -939,20 +938,26 @@ async def test_unicode_host_resolving_to_an_internal_address_never_reaches_it(
     assert refusals(fetcher, EgressRefusal.ADDRESS) == 1
 
 
-async def test_failure_detail_written_to_the_log_is_bounded_even_when_the_site_controls_it(
+async def test_a_failed_fetch_logs_a_category_and_no_text_from_the_site_or_the_link(
     tls_material: TlsMaterial,
 ) -> None:
+    content_type = "application/x-echoed-marker"
     async with serving(tls_material) as site:
-        site.serve(ARTICLE_HOST, ARTICLE_PATH, Reply(headers=(("Content-Type", "x" * 5000),)))
+        site.serve(ARTICLE_HOST, ARTICLE_PATH, Reply(headers=(("Content-Type", content_type),)))
         fetcher = article_fetcher(tls_material, public_dns(ARTICLE_HOST), connector_to(site))
 
         with captured_json_logs() as logs, pytest.raises(UnsupportedDocumentError):
             await fetcher.fetch(article())
 
     [failure] = logs.named("article_url_fetch_failed")
-    detail = failure["detail"]
-    assert isinstance(detail, str)
-    assert len(detail) == MAX_LOGGED_ERROR_CHARACTERS
+    assert (failure["outcome"], failure["reason"], failure["error"]) == (
+        "not_html",
+        "not_html",
+        "UnsupportedDocumentError",
+    )
+    assert "detail" not in failure
+    assert "host" not in failure
+    assert content_type not in logs.text
 
 
 async def test_page_exactly_at_the_byte_cap_is_whole_and_one_byte_more_is_cut(

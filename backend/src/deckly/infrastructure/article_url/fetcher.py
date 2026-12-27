@@ -30,6 +30,7 @@ from deckly.infrastructure.article_url.extraction import (
     SubprocessArticleExtractor,
     require_extractor,
 )
+from deckly.infrastructure.article_url.reasons import ArticleReason
 from deckly.infrastructure.article_url.robots import (
     ALLOW_ALL,
     MAX_ROBOTS_BYTES,
@@ -41,6 +42,7 @@ from deckly.infrastructure.article_url.robots import (
     is_success,
     robots_rules,
 )
+from deckly.infrastructure.failure_reasons import noted_reason
 from deckly.infrastructure.observability.metrics import Metrics
 from deckly.infrastructure.recording_url.egress import (
     EgressLimits,
@@ -71,7 +73,6 @@ EXTRACTION_DEADLINE_SECONDS = 15.0
 MAX_TITLE_CHARACTERS = 200
 PATH_SEPARATORS = ("/", "\\")
 TITLE_SEPARATOR_REPLACEMENT = "-"
-MAX_LOGGED_ERROR_CHARACTERS = 300
 MAX_ERROR_CHAIN = 8
 GZIP_WINDOW_BITS = zlib.MAX_WBITS | 16
 CONTENT_TYPE = "content-type"
@@ -152,14 +153,19 @@ def outcome_of(error: Exception) -> ArticleFetchOutcome:
     return ArticleFetchOutcome.FAILED
 
 
-def unavailable(detail: str) -> ArticleUnavailableError:
-    return ArticleUnavailableError(f"the page cannot be fetched: {detail}")
+def categorised[Failure: Exception](error: Failure, reason: ArticleReason) -> Failure:
+    error.add_note(reason)
+    return error
 
 
-def upstream_failure(detail: str) -> UpstreamUnavailableError:
+def unavailable(detail: str, reason: ArticleReason) -> ArticleUnavailableError:
+    return categorised(ArticleUnavailableError(f"the page cannot be fetched: {detail}"), reason)
+
+
+def upstream_failure(detail: str, reason: ArticleReason | None = None) -> UpstreamUnavailableError:
     error = UpstreamUnavailableError(FETCH_RETRY_AFTER_SECONDS)
     error.add_note(detail)
-    return error
+    return error if reason is None else categorised(error, reason)
 
 
 def is_certificate_failure(error: BaseException) -> bool:
@@ -193,15 +199,16 @@ def transport_failure(error: httpx2.HTTPError, attempt: FetchAttempt) -> Excepti
     refusals = set(attempt.session.refusals)
     failure: Exception
     if refusals & REACHABILITY_REFUSALS:
-        failure = ArticleUnavailableError(UNREACHABLE_MESSAGE)
+        failure = categorised(ArticleUnavailableError(UNREACHABLE_MESSAGE), ArticleReason.UNREACHABLE)
     elif refusals - {EgressRefusal.UNREACHABLE}:
         failure = ArticleEgressRefusedError(FETCH_RETRY_AFTER_SECONDS)
     elif attempt.awaits_first_secure_answer:
-        failure = unavailable(NO_SECURE_ANSWER_MESSAGE)
+        failure = unavailable(NO_SECURE_ANSWER_MESSAGE, ArticleReason.NO_SECURE_ANSWER)
     elif not isinstance(error, httpx2.TimeoutException) and is_certificate_failure(error):
-        failure = unavailable("the site's secure connection could not be verified")
+        message = "the site's secure connection could not be verified"
+        failure = unavailable(message, ArticleReason.CERTIFICATE)
     else:
-        failure = UpstreamUnavailableError(FETCH_RETRY_AFTER_SECONDS)
+        failure = categorised(UpstreamUnavailableError(FETCH_RETRY_AFTER_SECONDS), ArticleReason.TRANSPORT)
     failure.add_note(f"{type(error).__name__}; egress refusals: {sorted(refusals)}")
     return failure
 
@@ -224,7 +231,7 @@ class GzipBody:
             return self._inflater.decompress(chunk, limit)
         except zlib.error as error:
             message = "its compressed body is damaged"
-            raise unavailable(message) from error
+            raise unavailable(message, ArticleReason.DAMAGED_BODY) from error
 
 
 def body_decoder(encoding: str | None) -> BodyDecoder:
@@ -234,7 +241,7 @@ def body_decoder(encoding: str | None) -> BodyDecoder:
     if value in GZIP_ENCODINGS:
         return GzipBody()
     message = "it is sent with a content encoding other than gzip"
-    raise unavailable(message)
+    raise unavailable(message, ArticleReason.UNSUPPORTED_ENCODING)
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,11 +281,12 @@ def media_type(response: httpx2.Response) -> tuple[str, str | None]:
 def check_page_status(status: int) -> None:
     if status == HTTPStatus.OK:
         return
-    if status in RETRYABLE_STATUSES or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
-        message = f"the site answered HTTP {status}"
-        raise upstream_failure(message)
     message = f"the site answered HTTP {status}"
-    raise unavailable(message)
+    if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+        raise upstream_failure(message, ArticleReason.SITE_ERROR)
+    if status in RETRYABLE_STATUSES:
+        raise upstream_failure(message, ArticleReason.SITE_THROTTLED)
+    raise unavailable(message, ArticleReason.SITE_REFUSED)
 
 
 def redirect_target(response: httpx2.Response, current: ArticleUrl) -> ArticleUrl | None:
@@ -312,7 +320,7 @@ def article_text(extracted: ExtractedArticle, url: ArticleUrl, max_characters: i
     raw = strip_unstorable(extracted.text or "")
     text = cut_at_word(raw, max_characters)
     if visible_length(text) < MIN_VISIBLE_CHARACTERS:
-        raise ArticleHasNoTextError(NO_TEXT_MESSAGE)
+        raise categorised(ArticleHasNoTextError(NO_TEXT_MESSAGE), ArticleReason.NO_TEXT)
     upload = DocumentUpload(
         filename=filename_for(extracted.title, url), content=text.encode(), source_url=url.url
     )
@@ -361,13 +369,13 @@ class HttpArticleFetcher:
             async with asyncio.timeout(self.limits.timeout_seconds):
                 upload = await self._fetch(article)
         except TimeoutError as error:
-            self._record(ArticleFetchOutcome.TIMED_OUT, article)
+            self._record(ArticleFetchOutcome.TIMED_OUT, host=article.host)
             message = f"fetching the page took longer than {self.limits.timeout_seconds} seconds"
             raise upstream_failure(message) from error
         except Exception as error:
-            self._record(outcome_of(error), article, error)
+            self._record(outcome_of(error), error)
             raise
-        self._record(ArticleFetchOutcome.FETCHED, article)
+        self._record(ArticleFetchOutcome.FETCHED, host=article.host)
         return upload
 
     async def _fetch(self, article: ArticleUrl) -> DocumentUpload:
@@ -408,7 +416,7 @@ class HttpArticleFetcher:
                 rules[url.host] = await self._robots(client, url, attempt.progress)
             if not rules[url.host].allows(url.url):
                 message = "the site's robots.txt asks automated clients not to fetch this page"
-                raise ArticleBlockedByRobotsError(message)
+                raise categorised(ArticleBlockedByRobotsError(message), ArticleReason.ROBOTS_DISALLOWED)
             async with client.stream("GET", url.url, headers=PAGE_HEADERS) as response:
                 attempt.progress.answered = True
                 if response.status_code not in REDIRECT_STATUSES:
@@ -420,17 +428,17 @@ class HttpArticleFetcher:
                     "it redirects to an address that is not fetched: plain http, an IP address, "
                     "a local name or a non-standard port"
                 )
-                raise unavailable(message)
+                raise unavailable(message, ArticleReason.UNFOLLOWABLE_REDIRECT)
             url = target
         message = f"it redirects more than {MAX_REDIRECTS} times"
-        raise unavailable(message)
+        raise unavailable(message, ArticleReason.TOO_MANY_REDIRECTS)
 
     async def _read_page(self, response: httpx2.Response, url: ArticleUrl) -> FetchedPage:
         check_page_status(response.status_code)
         essence, charset = media_type(response)
         if essence not in HTML_MEDIA_TYPES:
             message = f"the link is not a web page: the site sent {essence or 'no content type'}"
-            raise UnsupportedDocumentError(message)
+            raise categorised(UnsupportedDocumentError(message), ArticleReason.NOT_HTML)
         body = await read_capped(response, self.limits.max_page_bytes)
         return FetchedPage(url=url, body=body, charset=charset)
 
@@ -460,16 +468,17 @@ class HttpArticleFetcher:
                 logger.info("article_url_truncated", extra={"limit": limit})
 
     def _record(
-        self, outcome: ArticleFetchOutcome, article: ArticleUrl, error: Exception | None = None
+        self, outcome: ArticleFetchOutcome, error: Exception | None = None, *, host: str | None = None
     ) -> None:
         self.metrics.article_url_fetches.labels(outcome=outcome).inc()
-        context = {"outcome": outcome, "host": article.host}
+        context = {"outcome": outcome}
         if error is None:
-            logger.info("article_url_fetched", extra=context)
+            logger.info("article_url_fetched", extra=context if host is None else {**context, "host": host})
             return
-        detail = " ".join(getattr(error, "__notes__", ())) or str(error)
+        reason = noted_reason(error, ArticleReason, ArticleReason.UNCLASSIFIED)
         logger.warning(
-            "article_url_fetch_failed", extra={**context, "detail": detail[:MAX_LOGGED_ERROR_CHARACTERS]}
+            "article_url_fetch_failed",
+            extra={**context, "reason": reason, "error": type(error).__name__},
         )
 
 

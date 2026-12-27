@@ -59,9 +59,9 @@ from deckly.infrastructure.observability.runtime import Observability, create_ob
 from deckly.infrastructure.provider_faults import UpstreamFaultRegenerator, UpstreamFaultRetriever
 from deckly.infrastructure.queue import ArqJobQueue, create_queue_pool, create_redis_settings
 from deckly.infrastructure.quota import QuotaLimits, RedisGenerationQuota
-from deckly.infrastructure.rate_limit import RedisRegenerationLimiter, RegenerationWindow
 from deckly.infrastructure.recording_url.fetcher import FetchLimits, build_youtube_fetcher
 from deckly.infrastructure.recordings.sniffing import ContentRecordingInspector
+from deckly.infrastructure.regeneration_limit import RedisRegenerationLimiter, RegenerationWindow
 from deckly.infrastructure.resilience import ProviderOperation, ProviderProbe, RetryPolicy
 from deckly.infrastructure.search.client import SearchClient, SearchEndpoint
 from deckly.infrastructure.search.parser import CleaningSourceParser
@@ -612,7 +612,8 @@ def build_lifespan(settings: Settings, observability: Observability) -> Lifespan
                         ),
                     )
                     window = RegenerationWindow(
-                        limit=settings.limits.note_regenerations_per_window,
+                        regenerations_per_client=settings.limits.note_regenerations_per_window,
+                        regenerations_per_address=settings.limits.note_regenerations_per_address_per_window,
                         window_seconds=settings.limits.note_regeneration_window_seconds,
                         command_timeout_seconds=settings.regenerate.rate_limit_timeout_seconds,
                     )

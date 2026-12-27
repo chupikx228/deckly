@@ -3,12 +3,19 @@ from typing import Annotated, Self
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from deckly.application.ports import Requester
 from deckly.application.regeneration import RegenerateNote
 from deckly.domain.exceptions import DocumentRegenerationUnsupportedError
 from deckly.domain.notes.note_type import NoteType
 from deckly.domain.regeneration import RegenerationRequest, RejectionReason
 from deckly.transport.dependencies import regenerate_note_use_case
-from deckly.transport.generations import CLIENT_ID_HEADER, CanonicalUuid, LanguageTag, Topic
+from deckly.transport.generations import (
+    CLIENT_ID_HEADER,
+    CanonicalUuid,
+    LanguageTag,
+    Topic,
+    address_of,
+)
 from deckly.transport.results import NoteBody
 
 
@@ -63,6 +70,8 @@ router = APIRouter()
 async def regenerate_note(
     body: RegenerateNoteRequestBody,
     client_id: Annotated[CanonicalUuid, Header(alias=CLIENT_ID_HEADER)],
+    address: Annotated[str, Depends(address_of)],
     regenerate: Annotated[RegenerateNote, Depends(regenerate_note_use_case)],
 ) -> NoteBody:
-    return NoteBody.from_note(await regenerate(body.to_domain(), client_id))
+    requester = Requester(client_id=client_id, address=address)
+    return NoteBody.from_note(await regenerate(body.to_domain(), requester))
