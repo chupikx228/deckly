@@ -1232,8 +1232,8 @@ between units and, for PDFs, before every content-stream operator. The worker wi
 so an object that grew in the store is refused rather than read. An object that is gone is
 `DocumentNotFoundError` and does not count toward the breaker.
 
-**PDF: `pypdf`** (new dependency, 6.20.1, BSD-3, pure Python, no dependencies of its own, typed,
-released every one to three weeks). Compared with:
+**PDF: `pypdf`** (new dependency in DEC-75, 7.4.2 since DEC-113, BSD-3, pure Python, no
+dependencies of its own, typed, released every one to three weeks). Compared with:
 
 - **pdfplumber**: better layout and table extraction from character positions, which flashcard
   input does not need, at the cost of four dependencies (pdfminer.six pinned to one release,
@@ -1247,19 +1247,71 @@ pypdf follows content-stream order, which for most producers is column by column
 row by row without structure. A malformed file raises instead of crashing the process, and pypdf
 ships its own limits against hostile files, which are tightened here (`documents/pdf.py`):
 
-| Limit                                                                     | Value  | Why                                                                                                                                                                      |
-| ------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Decoded size of one stream (Flate, LZW, RunLength, JBIG2, Brotli, arrays) | 16 MiB | Real page content is under 1 MB; pypdf's default is 75 MB                                                                                                                |
-| Decoded page content, all pages together                                  | 64 MiB | pypdf keeps decoded streams; 500 pages of 16 MiB would be 8 GB                                                                                                           |
-| Pages in the page tree                                                    | 5,000  | pypdf flattens the whole tree before the first page: 99,000 empty pages in 14 MiB took 23 s and 326 MiB before this cap, 4 s and 47 MiB after (both under `tracemalloc`) |
-| Form XObject invocations per page                                         | 500    | pypdf re-parses a form at every `Do`                                                                                                                                     |
-| Pages read                                                                | 500    | Past the character budget of any job                                                                                                                                     |
+| Limit                                                                              | Value   | Why                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Decoded size of one stream (Flate, LZW, RunLength, ASCII85, JBIG2, Brotli, arrays) | 16 MiB  | Real page content is under 1 MB; pypdf's default is 75 MB                                                                                                                |
+| Decoded page content, all pages together                                           | 64 MiB  | pypdf keeps decoded streams; 500 pages of 16 MiB would be 8 GB                                                                                                           |
+| Pages in the page tree                                                             | 5,000   | pypdf flattens the whole tree before the first page: 99,000 empty pages in 14 MiB took 23 s and 326 MiB before this cap, 4 s and 47 MiB after (both under `tracemalloc`) |
+| Form XObject invocations per page                                                  | 500     | pypdf re-parses a form at every `Do`                                                                                                                                     |
+| Pages read                                                                         | 500     | Past the character budget of any job                                                                                                                                     |
+| Decoding work on one stream, input and output of every filter                      | 64 MiB  | A stream may chain 16 filters, each allowed 16 MiB; pypdf's default is 300 MB                                                                                            |
+| Operators and operands in one content stream                                       | 500,000 | pypdf parses a whole stream before the first deadline check: 1.99 million `q` operators in an 18 KB PDF took 444 MiB. The busiest of 74 sample PDFs has 317,418          |
+| Input of damaged-Flate recovery                                                    | 1 MiB   | pypdf retries a damaged stream byte by byte: 10 s at its 5 MB default, 1 s here                                                                                          |
+| Page dictionary entries copied while flattening                                    | 500,000 | One page listed 4,990 times took 92 MiB at the default of 2 million, 24 MiB here                                                                                         |
+| Cross-reference entries, read or rebuilt                                           | 250,000 | Read before the first deadline check: 1.9 million took 18 s and 216 MiB. The largest sample has 12,549 objects                                                           |
 
 A tiny PDF that replays one heavy form on one page ran for 37 s in testing even with these limits,
 so the deadline is also checked from pypdf's per-operator callback: the run stops within one
 form's work of the deadline instead of at the end of the page. pypdf's own warnings, one per
 damaged object, are not logged (an adversarial file could flood the log); the `document_parsed`
 line records the outcome per unit.
+
+**The limits left at pypdf's defaults.** pypdf 7.4.2 exposes these as well (DEC-113 compared the
+whole of its `Configuration` and the `PdfReader` arguments with the table above). Repeat the
+comparison at the next major version:
+
+| pypdf setting                                                                        | Default               | Why the default is acceptable                                                                         |
+| ------------------------------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `maximum_declared_stream_length`                                                     | 75 MB                 | Counts bytes of the file itself, which the upload size limit already bounds                           |
+| `array_maximum_element_count`, `dictionary_maximum_element_count`                    | 100,000               | Per object, and the file has to contain every element; many nested arrays are the open gap below      |
+| `stream_filters_maximum_length`                                                      | 16                    | Small already, and the decoding-work limit bounds the chain                                           |
+| `flate_maximum_columns`, `flate_maximum_row_length`                                  | 250,000 and 4 million | The predictor works on data already capped at 16 MiB                                                  |
+| `image_maximum_buffer_size`                                                          | 75 MB                 | Images are never extracted; an inline image is only skipped, inside a content stream capped at 16 MiB |
+| `page_tree_maximum_depth`                                                            | 100                   | Small already, and the tree is walked without recursion                                               |
+| `root_object_recovery_limit` (`PdfReader`)                                           | 10,000                | Small already; only used when the trailer has lost its root                                           |
+| `xmp_maximum_input_length`, `xmp_maximum_element_count`, `xmp_maximum_nesting_depth` | 5 MB, 100,000, 100    | Not reached: metadata is not read                                                                     |
+| `outline_maximum_entries`, `outline_maximum_depth`                                   | 100,000 and 100       | Not reached: outlines are not read                                                                    |
+| `form_fields_maximum_entries`, `form_fields_maximum_depth`                           | 100,000 and 100       | Not reached: form fields are not read                                                                 |
+| `named_destinations_maximum_entries`, `named_destinations_maximum_depth`             | 100,000 and 100       | Not reached: destinations are not read                                                                |
+| `embedded_files_maximum_count`, `embedded_files_maximum_output_length`               | 1,000 and 250 MB      | Not reached: attachments are not read                                                                 |
+| `xfa_decoding_work_maximum_length`                                                   | 300 MB                | Not reached: XFA forms are not read                                                                   |
+| `annotations_maximum_per_page`, `articles_maximum_entries`                           | 100,000 and 10,000    | Not reached: only used when merging or writing a PDF                                                  |
+
+Setting every "not reached" limit to -1 changed nothing in the 74 sample PDFs. The remaining
+settings (`jbig2dec_binary`, `page_merge_box`, `disable_legacy_handling`) are not limits.
+
+**Do not remove `decode_listed_streams`.** A page's `/Contents` may be an array that lists the same
+stream many times. Up to 7.3.1 pypdf kept the decoded stream, so repeats were free; since 7.4.0 it
+drops it and decodes again for every listing, without reaching a deadline check. A 20 KB PDF that
+lists one stream 800 times ran for 24 s past a 15 s deadline. The helper decodes each listed stream
+once through `get_data()`, which keeps the result for pypdf to reuse, checks the deadline between
+streams and stops at the 16 MiB cap; the same file now takes under 0.1 s.
+
+**Open gap (DEC-114).** The worker memory check below assumes 80 MiB of working set per parse.
+Three crafted PDFs exceed it, on pypdf 6.21.4 and on 7.4.2 alike (`tracemalloc` peaks):
+
+- ASCII85 combined with RunLength: 686 MiB.
+- Deeply nested arrays: 567 MiB.
+- A content stream at the 500,000-operator cap: 112 MiB.
+
+pypdf has no setting that bounds the first two. Until DEC-114 is done, the startup check does not
+cover such a file.
+
+**Extracted text can change between pypdf majors.** The raw text can differ in spacing and trailing
+whitespace. From 6.21.4 to 7.4.2, 13 of the 74 sample PDFs differed, 8 of them still after our
+cleaning, and only in whitespace: mostly for the better (`sp ec ified` became `specified`), sometimes
+not (`TREATMENT i` became `TREATMENTi`). Page numbers and errors were the same. Do not compare raw
+extraction output across versions character by character.
 
 Encryption: a PDF whose user password is empty (it only restricts editing or printing) is opened
 and read. One that needs a password is `DOCUMENT_ENCRYPTED`. AES decryption needs `cryptography`,

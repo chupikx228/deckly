@@ -1,4 +1,7 @@
 import itertools
+import time
+import zlib
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -25,18 +28,26 @@ from tests.document_files import (
     Slide,
     aes_256_pdf,
     blank_entry,
+    character_map_pdf,
+    cross_reference_stream_pdf,
+    crowded_pages_pdf,
     encrypted_pdf,
+    filtered_stream,
     flate_blanks,
     form_replay_pdf,
+    lost_cross_reference_pdf,
     lying_size_pptx,
     pptx_parts,
     pptx_with_entry,
     presentation_xml,
     slide_xml,
     sparse_text,
+    stream_object,
+    streams_pdf,
     text_pdf,
     text_pptx,
     text_slide,
+    topic_stream,
     zip_bomb_pptx,
     zipped,
 )
@@ -56,6 +67,10 @@ PPTX_DOCUMENT = replace(document(2), filename="road-signs.pptx", document_format
 SECOND_TEXT = "A diamond marks a priority road. A white bar on red means no entry for any vehicle."
 BOMB_MEMORY_CEILING = 32 * MIB
 PDF_BOMB_MEMORY_CEILING = 3 * pdf.MAX_DECODED_STREAM_BYTES
+ASCII85_BOMB_MEMORY_CEILING = 4 * pdf.MAX_DECODED_STREAM_BYTES
+REPEATED_STREAM_LISTINGS = 800
+REPEATED_STREAM_DEADLINE_SECONDS = 15.0
+REPEATED_STREAM_CEILING_SECONDS = 5.0
 PARSER_LOGGER = "deckly.infrastructure.documents.parser"
 
 
@@ -166,6 +181,97 @@ async def test_pdf_flate_bomb_on_one_page_is_unreadable_without_inflating_it() -
 
     with peak_memory() as peak, pytest.raises(UnreadableDocumentError):
         await parse(PDF_DOCUMENT, bomb)
+
+    assert peak[0] < PDF_BOMB_MEMORY_CEILING
+
+
+async def test_ascii85_bomb_is_unreadable_without_decoding_it() -> None:
+    bomb = streams_pdf(filtered_stream(b"z" * 15_000_000 + b"~>", "ASCII85Decode"))
+
+    with peak_memory() as peak, pytest.raises(UnreadableDocumentError, match="LimitReachedError"):
+        await parse(PDF_DOCUMENT, bomb)
+
+    assert peak[0] < ASCII85_BOMB_MEMORY_CEILING
+
+
+async def test_character_map_with_millions_of_entries_is_unreadable_without_splitting_it() -> None:
+    crafted = character_map_pdf(1_900_000)
+
+    with peak_memory() as peak, pytest.raises(UnreadableDocumentError, match="LimitReachedError"):
+        await parse(PDF_DOCUMENT, crafted)
+
+    assert peak[0] < PDF_BOMB_MEMORY_CEILING
+
+
+def zero_run_pdf(decoded_bytes: int) -> bytes:
+    return streams_pdf(filtered_stream(b"z" * (decoded_bytes // 4) + b"~>", "ASCII85Decode"), topic_stream())
+
+
+def layered_flate_pdf(work_bytes: int) -> bytes:
+    size = 8 * MIB
+    layers = work_bytes // (2 * size) - 1
+    body = flate_blanks(size)
+    for _ in range(layers):
+        body = zlib.compress(body.ljust(size, b"\0"), 0)
+    return streams_pdf(filtered_stream(body, *["FlateDecode"] * (layers + 1)), topic_stream())
+
+
+def busy_stream_pdf(tokens: int) -> bytes:
+    return streams_pdf(stream_object(zlib.compress(b"n\n" * tokens), flate=True), topic_stream())
+
+
+def damaged_flate_pdf(size: int) -> bytes:
+    return streams_pdf(filtered_stream(b"\xff" * size, "FlateDecode"), topic_stream())
+
+
+CAPPED_PDFS: dict[str, tuple[Callable[[int], bytes], int]] = {
+    "ascii85 output": (zero_run_pdf, pdf.MAX_DECODED_STREAM_BYTES),
+    "decoding work": (layered_flate_pdf, pdf.MAX_DECODING_WORK_BYTES),
+    "operators and operands": (busy_stream_pdf, pdf.MAX_CONTENT_STREAM_TOKENS),
+    "damaged flate recovery": (damaged_flate_pdf, pdf.MAX_FLATE_RECOVERY_BYTES),
+    "copied page entries": (crowded_pages_pdf, pdf.MAX_COPIED_PAGE_ENTRIES),
+    "cross-reference stream": (cross_reference_stream_pdf, pdf.MAX_CROSS_REFERENCE_ENTRIES),
+    "rebuilt cross-reference table": (lost_cross_reference_pdf, pdf.MAX_CROSS_REFERENCE_ENTRIES),
+}
+
+
+@pytest.mark.parametrize(("build", "cap"), list(CAPPED_PDFS.values()), ids=list(CAPPED_PDFS))
+async def test_pdf_over_a_work_cap_is_unreadable_and_one_under_it_is_read(
+    build: Callable[[int], bytes], cap: int
+) -> None:
+    material = await parse(PDF_DOCUMENT, build(cap * 3 // 4))
+
+    assert material[0].text == TOPIC_TEXT
+    with pytest.raises(UnreadableDocumentError):
+        await parse(PDF_DOCUMENT, build(cap * 5 // 4))
+
+
+async def test_page_listing_one_stream_hundreds_of_times_decodes_it_once() -> None:
+    blank = filtered_stream(zlib.compress(b" " * 15_000_000, 9), "FlateDecode", "ASCIIHexDecode")
+    parser = DocumentTextParser(
+        max_characters=MAX_CHARACTERS, deadline_seconds=REPEATED_STREAM_DEADLINE_SECONDS
+    )
+    started = time.monotonic()
+
+    with pytest.raises(DocumentHasNoTextError):
+        await parser.parse(PDF_DOCUMENT, streams_pdf(blank, repeats=REPEATED_STREAM_LISTINGS))
+
+    assert time.monotonic() - started < REPEATED_STREAM_CEILING_SECONDS
+
+
+async def test_deadline_is_checked_between_the_streams_of_one_page() -> None:
+    ticks = itertools.count()
+    parser = DocumentTextParser(max_characters=MAX_CHARACTERS, deadline_seconds=50, clock=lambda: next(ticks))
+
+    with pytest.raises(UnreadableDocumentError, match="deadline"):
+        await parser.parse(PDF_DOCUMENT, streams_pdf(stream_object(b"", flate=False), repeats=100))
+
+
+async def test_different_streams_of_one_page_stop_at_the_stream_cap_while_they_are_decoded() -> None:
+    streams = [stream_object(flate_blanks(10 * MIB), flate=True) for _ in range(12)]
+
+    with peak_memory() as peak, pytest.raises(UnreadableDocumentError, match="one page inflate past"):
+        await parse(PDF_DOCUMENT, streams_pdf(*streams))
 
     assert peak[0] < PDF_BOMB_MEMORY_CEILING
 
