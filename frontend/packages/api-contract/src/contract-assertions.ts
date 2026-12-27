@@ -1,6 +1,8 @@
 import type { z } from 'zod';
 
 import type {
+  ChatReplyKind,
+  ChatRole,
   Difficulty,
   DocumentContentType,
   DocumentUnit,
@@ -15,6 +17,15 @@ import type {
 import type { components } from './generated/schema';
 import type {
   attributionSchema,
+  chatMessageSchema,
+  chatDeckSchema,
+  chatNoteSchema,
+  chatTurnRequestSchema,
+  revisedNoteSchema,
+  chatMessageReplySchema,
+  chatClarifyReplySchema,
+  chatReviseReplySchema,
+  chatTurnReplySchema,
   generatedDeckSchema,
   generatedNoteSchema,
   generationJobCreatedSchema,
@@ -105,7 +116,34 @@ export type AssertGenerationRequest = Expect<
 export type AssertRegenerateNoteRequest = Expect<
   SameShape<z.input<typeof regenerateNoteRequestSchema>, Wire<'RegenerateNoteRequest'>>
 >;
+export type AssertChatMessage = Expect<
+  SameShape<z.input<typeof chatMessageSchema>, Wire<'ChatMessage'>>
+>;
+export type AssertChatDeck = Expect<SameShape<z.input<typeof chatDeckSchema>, Wire<'ChatDeck'>>>;
+export type AssertChatNote = Expect<SameShape<z.input<typeof chatNoteSchema>, Wire<'ChatNote'>>>;
+export type AssertChatTurnRequest = Expect<
+  SameShape<z.input<typeof chatTurnRequestSchema>, Wire<'ChatTurnRequest'>>
+>;
+export type AssertRevisedNote = Expect<
+  SameShape<z.infer<typeof revisedNoteSchema>, Wire<'RevisedNote'>>
+>;
+export type AssertChatMessageReply = Expect<
+  SameShape<z.infer<typeof chatMessageReplySchema>, Wire<'ChatMessageReply'>>
+>;
+export type AssertChatClarifyReply = Expect<
+  SameShape<z.infer<typeof chatClarifyReplySchema>, Wire<'ChatClarifyReply'>>
+>;
+export type AssertChatReviseReply = Expect<
+  SameShape<z.infer<typeof chatReviseReplySchema>, Wire<'ChatReviseReply'>>
+>;
+export type AssertChatTurnReply = Expect<
+  SameShape<z.infer<typeof chatTurnReplySchema>, Wire<'ChatTurnReply'>>
+>;
 
+export type AssertChatRoleMembers = Expect<SameMembers<ChatRole, Wire<'ChatRole'>>>;
+export type AssertChatReplyKindMembers = Expect<
+  SameMembers<ChatReplyKind, Wire<'ChatTurnReply'>['kind']>
+>;
 export type AssertNoteTypeMembers = Expect<SameMembers<NoteType, Wire<'NoteType'>>>;
 export type AssertDifficultyMembers = Expect<SameMembers<Difficulty, Wire<'Difficulty'>>>;
 export type AssertJobStatusMembers = Expect<SameMembers<JobStatus, Wire<'JobStatus'>>>;

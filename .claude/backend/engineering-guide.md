@@ -17,7 +17,8 @@ testing, observability, security. Read the contract first, then this.
 ## The one thing to remember
 
 The app is **offline-first**. Local SQLite owns all user data; scheduling runs on the device.
-The backend exists for exactly one job: **turn a topic into a set of reviewable notes.** It is
+The backend exists for exactly one job: **turn a topic into a set of reviewable notes**, and revise
+notes the client sends back to it. It is
 a stateless generation service with a job queue in front of it — not the system of record.
 
 Everything else follows from that. No deck/note/card CRUD, no reviews, no auth, no sync in v1.
@@ -318,6 +319,29 @@ sniffing decides the type, the parser decides whether the content can be read sa
 for a request that names a `documentId`, and screens the parsed text with the `MaterialModerator`
 port before the card generator sees it (see "Generating from a document" in the README).
 
+## Chat turns
+
+`POST /chat/turn` is specified in `api-contract.md` and implemented in DEC-117. The rules that shape
+the implementation:
+
+- **No state.** The conversation and the notes come with every request, and nothing is stored, cached
+  or queued.
+- **Order: size limits, rate limit, request check, model, reply check.** Each step starts only after
+  the one before it has passed. In particular the model call never runs beside the request check: the
+  generating model must not see unscreened text, and a blocked turn must not spend model tokens.
+- **The model never sees a note id.** Notes are numbered for the prompt and the server maps the
+  numbers back, so an id that was not sent cannot be returned.
+- **What may change is enforced in code, not asked for in the prompt:** only editable notes, the same
+  note type, the same cloze numbers and `addReverse`, no new numbers, at most ten notes. Compare cloze
+  numbers before any renumbering; a repaired `{{c2::…}}` would otherwise pass as `{{c1::…}}` and take
+  over the wrong card's history.
+- **Validate fields through the note-type handlers**, without building a `Note`: a revision has no
+  sources, and inventing one to satisfy the constructor would defeat the rule it enforces.
+- **Every turn is untrusted**, including those with the `assistant` role, which the client sends and
+  could have written. They go to the model as data, never as real assistant messages.
+- **Never log** turns, note fields, the deck title or reply text. Log the kind, counts and skip
+  reasons.
+
 ## Error handling
 
 - One error model: RFC 9457 `application/problem+json` with a stable machine-readable `code`.
@@ -435,6 +459,10 @@ any similar endpoint later:
   together (`422 TOPIC_REJECTED`), alongside the search so the check costs no extra wall time, and
   the replacement note is screened before it is returned. With only one note there is nothing to
   drop and continue with, so a note that is not allowed is `503 NO_VALID_CONTENT`.
+- `POST /chat/turn` gets both text checks, one after the other around the model call. The deck title,
+  every turn and every note are screened before the model sees them (`422 TOPIC_REJECTED`), and the
+  reply is screened before it is returned: a blocked note is skipped and reported, a blocked message
+  or question is `503 NO_VALID_CONTENT`.
 - Nothing unscreened is ever shipped, text or image.
 - All three checks fail closed. A classifier refusal counts as a block, and a reply that cannot
   be read is an outage, never a pass.
@@ -633,7 +661,9 @@ themselves.
    `tests/transport/test_*_contract.py` that validates every declared status and body against the
    spec schemas. `tests/transport/test_spec_alignment.py` closes the gaps a per-endpoint test
    cannot see: the service serves exactly the operations the spec declares, the success status
-   of each route is a declared response, and the `ErrorCode` enum equals the spec's. The
+   of each route is a declared response, and the `ErrorCode` enum equals the spec's. An operation
+   specified ahead of its implementation is listed in that file's `SPECIFIED_NOT_SERVED_YET`; the
+   test fails once the route exists, so the entry cannot outlive the gap. The
    cross-cutting `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED` and `INTERNAL_ERROR` problems are
    tested and validated against the `Problem` schema, but the spec declares them only as codes,
    not as a response on each operation.

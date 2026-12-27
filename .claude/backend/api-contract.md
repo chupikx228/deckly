@@ -10,7 +10,8 @@ generated from it into `frontend/packages/api-contract` and are never hand-writt
 ## Scope
 
 The app is offline-first. **Local SQLite owns all user data.** The backend exists for one
-purpose: turning a topic into a set of reviewable notes.
+purpose: turning a topic into a set of reviewable notes, and revising notes the client sends back
+to it.
 
 Therefore in v1 there are:
 
@@ -353,6 +354,147 @@ counts as a block.
   passes validation, or the content check did not allow the note it produced. The note is never
   returned. Tapping regenerate again may succeed.
 
+### `POST /v1/chat/turn`
+
+Answers one turn of a conversation about notes the user has already saved, so a deck can be revised
+by talking instead of being regenerated.
+
+> **Specified, not served yet.** The mock transport implements it; the backend follows in DEC-117.
+> Until then a server answers `404 ROUTE_NOT_FOUND`.
+
+The server stores nothing. The client sends the conversation and the notes in scope on every turn,
+and applies a revision to its own database.
+
+```json
+{
+  "deck": { "title": "Capitals", "language": "en" },
+  "turns": [
+    { "role": "user", "text": "Some of these are too long." },
+    { "role": "assistant", "text": "Which cards should I shorten?" },
+    { "role": "user", "text": "Just the one about France." }
+  ],
+  "notes": [
+    {
+      "id": "…",
+      "noteType": "basic",
+      "fields": { "front": "Which city is the capital of France?", "back": "Paris" }
+    }
+  ],
+  "editableNoteIds": ["…"]
+}
+```
+
+| Field             | Required | Notes                                                                                  |
+| ----------------- | -------- | -------------------------------------------------------------------------------------- |
+| `deck`            | yes      | `title` (not blank) and `language` (BCP 47, the language of the cards)                 |
+| `turns`           | yes      | Oldest first. `role` is `user` or `assistant`, `text` is not blank. The last is `user` |
+| `notes`           | yes      | `id`, `noteType` and `fields` of each note in scope, as it is now. May be empty        |
+| `editableNoteIds` | no       | The notes this turn may revise, at least one. Left out, every sent note may be revised |
+
+- `X-Client-Id` is required, under the same rules as on `POST /generations`. There is no
+  `Idempotency-Key`: a retry changes nothing on the server, it only counts as another turn.
+- Note ids are the client's own, canonical version 4 UUIDs, unique within `notes`. Every entry of
+  `editableNoteIds` must be one of them.
+- `fields` must have the keys and types of its `noteType` (see "Note field shapes"). Media, sources
+  and tags are not sent.
+- An assistant turn is the `text` of an earlier `message` or `clarify` reply. A `revise` reply has no
+  text and is left out of the conversation: the notes already show its result. Roles need not
+  alternate. The server treats every turn, assistant turns included, as untrusted text.
+- `image_occlusion` is `400 VALIDATION_FAILED`, as in `POST /notes/regenerate`. Any other note may be
+  revised, with or without media.
+- A deck generated from a document, a recording or an article is treated like any other. Regenerating
+  such a note is refused because a replacement needs source text the call cannot read in time; a
+  revision edits text the client already has.
+
+**Limits.** Lengths are counted in UTF-16 code units, what JavaScript's `String.length` returns.
+
+| Limit               | Value  | Counts                                                            |
+| ------------------- | ------ | ----------------------------------------------------------------- |
+| Turns               | 20     | Entries in `turns`                                                |
+| Characters per turn | 1,000  | `text`, whoever wrote it; a reply's own `text` is never longer    |
+| Notes               | 30     | Entries in `notes`                                                |
+| Characters per note | 2,000  | Every string in `fields`, added up                                |
+| Characters in total | 24,000 | The deck title, every turn and every note                         |
+| Revised notes       | 10     | Entries in a reply's `notes`; further ones go to `skippedNoteIds` |
+
+A request over any of the first five is `413 CHAT_TURN_TOO_LARGE`. Nothing is truncated for the client:
+it drops the oldest turns or asks the user to pick fewer cards. The refusal happens before the rate
+limit is touched and before any provider is called.
+
+**Response `200`**, one of three kinds. The client branches on `kind`.
+
+```json
+{ "kind": "message", "text": "A cloze card hides part of a sentence; a basic card asks a question." }
+{ "kind": "clarify", "text": "Which cards should I shorten?" }
+{
+  "kind": "revise",
+  "notes": [
+    { "id": "…", "noteType": "basic", "fields": { "front": "Capital of France?", "back": "Paris" } }
+  ],
+  "skippedNoteIds": []
+}
+```
+
+`text` is plain text, 1–1,000 characters. A `revise` reply is held to these rules:
+
+- `notes` holds only notes that changed, each once, under the id and `noteType` it was sent with and
+  with all of its `fields`. A note outside `editableNoteIds` is never returned.
+- Every note passes the same field validation as a generated note (see "Note field shapes") and stays
+  within the 2,000 characters.
+- **The cards a note produces stay the same.** A revision keeps the set of cloze numbers and the
+  value of `addReverse`. The client deletes a card, and its review history, when its cloze number or
+  its reverse side goes away, so v1 refuses such an edit; the user can still make it in the editor.
+- **No new numbers.** A note that gains a number found neither in the sent notes nor in the user's
+  own turns is refused.
+- `skippedNoteIds` lists the editable notes the model tried to change and the server refused, for any
+  of the reasons above or because the content check blocked them. It never overlaps `notes`.
+- Both lists may be empty: nothing changed.
+
+**A revision is not re-verified against the note's sources.** The request does not carry them. The
+model is told to add no facts, but a correction can still come from its own memory, and a new name or
+claim is not detected. The client should mark a revised note as edited.
+
+**"Leave the others alone"** is guaranteed only for notes left out of `editableNoteIds`. When every
+note is editable, which of them change is the model's reading of the request. The client should narrow
+`editableNoteIds` whenever the user has picked cards, and show the change before applying it.
+
+**Errors**
+
+- `400 VALIDATION_FAILED`: a malformed request, including an unknown field, a duplicate note id, an
+  `editableNoteIds` entry that is not in `notes`, a last turn that is not the user's, or an
+  `image_occlusion` note.
+- `413 CHAT_TURN_TOO_LARGE`: over a limit above.
+- `422 TOPIC_REJECTED`: the deck title, a turn or a note violates the content policy. The turn counts
+  against the rate limit. **The client must drop the rejected turn from the conversation it replays**,
+  because the whole conversation is screened every time.
+- `429 RATE_LIMITED`: see "Quota".
+- `503 UPSTREAM_UNAVAILABLE`: the model, the content check or the rate-limit store failed or was too
+  slow.
+- `503 NO_VALID_CONTENT`: the model's reply was unusable, or the content check blocked its text.
+
+**Content policy.** The deck title, the turns and the notes are screened together, and the check must
+pass before the model call starts, so the generating model never sees unscreened text and a blocked
+turn costs no generation. The reply is screened before it is returned, `text` included. Both checks
+fail closed.
+
+**Time budget.** The server answers within 19 seconds, with one attempt per step and no retry. The
+client gives this call 24 seconds instead of its usual 15 (`CHAT.TIMEOUT_MS`).
+
+| Step          | Timeout | Slowest measured |
+| ------------- | ------- | ---------------- |
+| Rate limit    | 0.5 s   | 0.02 s           |
+| Request check | 3.5 s   | 1.65 s           |
+| Model         | 11 s    | 5.42 s           |
+| Reply check   | 2.75 s  | 1.34 s           |
+| Overhead      | 0.5 s   | not measured     |
+| Total         | 18.25 s |                  |
+
+The steps run one after another, each with about twice the slowest time measured. The provider steps
+were timed on deepseek-flash with thinking off and a prototype prompt, in one short session (December
+2026): 8 samples for each of six request shapes, from a one-line answer to ten revised notes in a
+request of 23,600 characters. The rate limit is the regeneration limiter's, against a local Redis.
+DEC-117 measures them again on the real implementation.
+
 ### `POST /v1/documents`
 
 Uploads one PDF or PowerPoint (`.pptx`) file to generate from and returns `201` with its
@@ -672,6 +814,13 @@ across a window boundary. Every call that passes request validation counts, incl
 then fails upstream. Over the budget, the call is rejected with `429 RATE_LIMITED` and
 `retryAfterSeconds` until the window resets. This budget is not reported in `quota`.
 
+`POST /chat/turn` has a budget of its own, separate from regeneration, because one conversation can
+take more turns than the 30 regenerations: by default 60 turns per hour per `X-Client-Id` and, as a
+backstop against rotated client ids, 240 per hour per network address (IPv6 grouped by /56), in fixed
+windows. Every turn that passes request validation and the size limits counts, including one later
+refused by the content policy or failed upstream. When Redis cannot be reached in time the turn is
+`503 UPSTREAM_UNAVAILABLE`. This budget is not reported in `quota`.
+
 `POST /documents` and `POST /recordings` share a third budget, counted in fixed windows like
 regeneration: by default 10 uploads per hour per `X-Client-Id`
 (`DECKLY_LIMIT_DOCUMENT_UPLOADS_PER_WINDOW`, `DECKLY_LIMIT_DOCUMENT_UPLOAD_WINDOW_SECONDS`) and, as
@@ -836,14 +985,15 @@ localised and is for logs.
 | Code                                    | Status              | Meaning                                                 |
 | --------------------------------------- | ------------------- | ------------------------------------------------------- |
 | `VALIDATION_FAILED`                     | 400                 | Request body failed validation                          |
-| `TOPIC_REJECTED`                        | 422                 | Topic, file name or rejected note violates policy       |
-| `RATE_LIMITED`                          | 429                 | A job, regeneration or upload budget; "Quota"           |
+| `TOPIC_REJECTED`                        | 422                 | Topic, file name, rejected note or chat violates policy |
+| `RATE_LIMITED`                          | 429                 | A job, regeneration, chat or upload budget; "Quota"     |
 | `JOB_NOT_FOUND`                         | 404                 | Unknown job id                                          |
 | `JOB_ALREADY_TERMINAL`                  | 409                 | Cancel on a finished job                                |
 | `IDEMPOTENCY_KEY_CONFLICT`              | 409                 | `Idempotency-Key` reused with a different request       |
 | `PROVIDER_UNAVAILABLE`                  | 200 in the job body | The model or search provider failed the job             |
 | `NO_VALID_CONTENT`                      | 200 in the job body | Every note was dropped; nothing safe to return          |
 | `NO_VALID_CONTENT`                      | 503 on regenerate   | No valid replacement note could be produced             |
+| `NO_VALID_CONTENT`                      | 503 on chat         | The model's reply was unusable or blocked               |
 | `DOCUMENT_UNREADABLE`                   | 200 in the job body | Uploaded document is damaged or over a limit            |
 | `DOCUMENT_ENCRYPTED`                    | 200 in the job body | Uploaded PDF needs a password to open                   |
 | `DOCUMENT_HAS_NO_TEXT`                  | 200 in the job body | Uploaded document has no extractable text               |
@@ -863,6 +1013,7 @@ localised and is for logs.
 | `ARTICLE_UNAVAILABLE`                   | 422                 | The page could not be reached or answered with an error |
 | `ARTICLE_BLOCKED_BY_ROBOTS`             | 422                 | The site's robots.txt disallows fetching the page       |
 | `ARTICLE_HAS_NO_TEXT`                   | 422                 | The page's HTML has no readable article text            |
+| `CHAT_TURN_TOO_LARGE`                   | 413                 | A chat turn is over a size limit                        |
 | `ROUTE_NOT_FOUND`                       | 404                 | No endpoint exists at this path                         |
 | `METHOD_NOT_ALLOWED`                    | 405                 | Endpoint exists but not for this HTTP method            |
 | `INTERNAL_ERROR`                        | 500                 | Anything else                                           |
@@ -1053,3 +1204,16 @@ instructions)` requests may share a cached result like topic requests. Only the 
    regeneration call would need the document's pages to be readable without a fresh parse, for
    example from the parsed text a job already stored, with the deck's `documentId` as the key.
    Until then the client is expected not to offer regenerate for such decks.
+
+7. **Revising saved notes by conversation: stateless, and limited to the notes the client sends
+   (DEC-115).** The server keeps no conversation and no deck, so offline-first holds: the client sends
+   both every time and applies the result itself.
+
+   - **Scope is a field, not a prompt.** `editableNoteIds` names the notes a turn may change, and
+     `skippedNoteIds` reports the changes the server refused.
+   - **Edits that would delete cards are refused in v1**, to protect review history.
+   - **Grounding is limited.** Sources are not sent, so a revision is not re-verified. The app keeps
+     only a source's title and address, not its text, and fetching it again would not fit the call.
+   - **Chat has its own rate limit** instead of sharing the regeneration budget, which a single
+     conversation could use up.
+   - **Chat does not stream in v1.** Like a generation result (item 4), the reply arrives whole.

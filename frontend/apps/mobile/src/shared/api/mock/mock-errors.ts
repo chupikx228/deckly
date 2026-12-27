@@ -2,8 +2,12 @@ import { ERROR_CODE, type ErrorCode } from '@deckly/api-contract';
 
 import { ApiError } from '../errors';
 
-const problem = (title: string, status: number, code: ErrorCode): ApiError =>
-  new ApiError({ type: 'about:blank', title, status, code });
+const problem = (
+  title: string,
+  status: number,
+  code: ErrorCode,
+  retryAfterSeconds?: number,
+): ApiError => new ApiError({ type: 'about:blank', title, status, code, retryAfterSeconds });
 
 export const notFound = (): ApiError => problem('Job not found', 404, ERROR_CODE.JOB_NOT_FOUND);
 
@@ -34,3 +38,15 @@ export const documentRegenerationUnsupported = (): ApiError =>
     422,
     ERROR_CODE.DOCUMENT_REGENERATION_UNSUPPORTED,
   );
+
+export const chatTurnTooLarge = (): ApiError =>
+  problem('Chat turn too large', 413, ERROR_CODE.CHAT_TURN_TOO_LARGE);
+
+export const chatRejected = (): ApiError =>
+  problem('Topic rejected', 422, ERROR_CODE.TOPIC_REJECTED);
+
+export const chatRateLimited = (retryAfterSeconds: number): ApiError =>
+  problem('Rate limited', 429, ERROR_CODE.RATE_LIMITED, retryAfterSeconds);
+
+export const chatUnavailable = (retryAfterSeconds: number): ApiError =>
+  problem('Upstream unavailable', 503, ERROR_CODE.UPSTREAM_UNAVAILABLE, retryAfterSeconds);

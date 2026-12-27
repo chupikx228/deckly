@@ -78,6 +78,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer one turn of a conversation about saved notes
+         * @description Synchronous and stateless: the server stores no conversation and no deck, so the client sends the whole conversation and the notes in scope every time, and applies a revision locally. The reply is one of three kinds: a message, a clarifying question, or revised notes under the ids they were sent with. It is returned whole; chat does not stream in v1. A deck generated from a document, a recording or an article is treated like any other.
+         *     Everything the request carries is screened against the content policy before the model sees any of it, and a request that violates it is 422 TOPIC_REJECTED. The client must drop the rejected turn from the conversation it replays, or every later turn is rejected too. The reply is screened before it is returned.
+         *     Limits, counted in UTF-16 code units: 20 turns, 1,000 characters per turn, 30 notes, 2,000 characters per note and 24,000 characters in total. A request over any of them is 413 CHAT_TURN_TOO_LARGE, never truncated, and does not count against the rate limit. The limits are not schema bounds here, because a schema violation is 400.
+         *     Rate limited per X-Client-Id (60 turns per hour by default) and per network address (240 per hour), with counters of its own, separate from regeneration and the job quota (429 RATE_LIMITED). A 503 is UPSTREAM_UNAVAILABLE when a provider, the content check or the rate-limit store is down or too slow, or NO_VALID_CONTENT when the model's reply is unusable or its text is blocked by the content check.
+         *     Must respond within 19 seconds; a client should wait at least 24. The steps run one after another: rate limit 0.5 s, request check 3.5 s, model 11 s, reply check 2.75 s and 0.5 s of overhead, 18.25 s together. The slowest measured on deepseek-flash were 1.65 s for the request check, 5.42 s for the model and 1.34 s for the reply check.
+         */
+        post: operations["createChatTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents": {
         parameters: {
             query?: never;
@@ -208,7 +232,7 @@ export interface components {
         /** @enum {string} */
         JobStage: "planning" | "retrieving_sources" | "parsing_sources" | "generating_cards" | "fetching_media" | "finalizing";
         /** @enum {string} */
-        ErrorCode: "VALIDATION_FAILED" | "TOPIC_REJECTED" | "RATE_LIMITED" | "JOB_NOT_FOUND" | "JOB_ALREADY_TERMINAL" | "IDEMPOTENCY_KEY_CONFLICT" | "PROVIDER_UNAVAILABLE" | "NO_VALID_CONTENT" | "GENERATION_FAILED" | "DOCUMENT_UNREADABLE" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_HAS_NO_TEXT" | "DOCUMENT_REJECTED" | "DOCUMENT_REGENERATION_UNSUPPORTED" | "DOCUMENT_NOT_SUPPORTED_FOR_GENERATION" | "UPSTREAM_UNAVAILABLE" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_TOO_LARGE" | "UNSUPPORTED_DOCUMENT_TYPE" | "RECORDING_TOO_LONG" | "UNSUPPORTED_RECORDING_URL" | "RECORDING_UNAVAILABLE" | "UNSUPPORTED_ARTICLE_URL" | "ARTICLE_UNAVAILABLE" | "ARTICLE_BLOCKED_BY_ROBOTS" | "ARTICLE_HAS_NO_TEXT" | "ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_FAILED" | "TOPIC_REJECTED" | "RATE_LIMITED" | "JOB_NOT_FOUND" | "JOB_ALREADY_TERMINAL" | "IDEMPOTENCY_KEY_CONFLICT" | "PROVIDER_UNAVAILABLE" | "NO_VALID_CONTENT" | "GENERATION_FAILED" | "DOCUMENT_UNREADABLE" | "DOCUMENT_ENCRYPTED" | "DOCUMENT_HAS_NO_TEXT" | "DOCUMENT_REJECTED" | "DOCUMENT_REGENERATION_UNSUPPORTED" | "DOCUMENT_NOT_SUPPORTED_FOR_GENERATION" | "UPSTREAM_UNAVAILABLE" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_TOO_LARGE" | "UNSUPPORTED_DOCUMENT_TYPE" | "RECORDING_TOO_LONG" | "UNSUPPORTED_RECORDING_URL" | "RECORDING_UNAVAILABLE" | "UNSUPPORTED_ARTICLE_URL" | "ARTICLE_UNAVAILABLE" | "ARTICLE_BLOCKED_BY_ROBOTS" | "ARTICLE_HAS_NO_TEXT" | "CHAT_TURN_TOO_LARGE" | "ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INTERNAL_ERROR";
         /**
          * @description The type detected from the file's content.
          * @enum {string}
@@ -445,6 +469,86 @@ export interface components {
         } | {
             documentId: string;
         });
+        /** @enum {string} */
+        ChatRole: "user" | "assistant";
+        ChatMessage: {
+            role: components["schemas"]["ChatRole"];
+            /** @description Not blank. At most 1,000 UTF-16 code units; a longer one is 413. */
+            text: string;
+        };
+        ChatDeck: {
+            /** @description Not blank. Context for the model, counted in the total length. */
+            title: string;
+            /**
+             * @description BCP 47 tag. The language of the cards, checked as in GenerationRequest.
+             * @example ru
+             */
+            language: string;
+        };
+        ChatNote: {
+            /**
+             * Format: uuid
+             * @description The client's own id for the note, unique within the list. Canonical form only: a lowercase, hyphenated version 4 UUID.
+             */
+            id: string;
+            /** @description Any type except image_occlusion, which is VALIDATION_FAILED. */
+            noteType: components["schemas"]["NoteType"];
+            /** @description Shaped by noteType as in GeneratedNote. Media, sources and tags are not sent and not returned; the client keeps its own. */
+            fields: {
+                [key: string]: unknown;
+            };
+        };
+        ChatTurnRequest: {
+            deck: components["schemas"]["ChatDeck"];
+            /** @description The conversation, oldest first, at most 20 turns. The last one is the user's; the roles need not alternate. An assistant turn is the text of an earlier message or clarify reply. A revise reply has no text and is left out, because the notes already show its result. */
+            turns: components["schemas"]["ChatMessage"][];
+            /** @description The notes in scope as they are now, at most 30. May be empty. */
+            notes: components["schemas"]["ChatNote"][];
+            /** @description The notes this turn may revise; the others are context only. Every id must be one of notes. Left out, every sent note may be revised. This is what makes "leave the others alone" a guarantee, so send it whenever the user has picked cards. */
+            editableNoteIds?: string[];
+        };
+        /** @description Branch on kind. */
+        ChatTurnReply: components["schemas"]["ChatMessageReply"] | components["schemas"]["ChatClarifyReply"] | components["schemas"]["ChatReviseReply"];
+        ChatMessageReply: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "message";
+            /** @description Plain text. */
+            text: string;
+        };
+        ChatClarifyReply: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "clarify";
+            /** @description A question back to the user, in plain text. */
+            text: string;
+        };
+        ChatReviseReply: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "revise";
+            /** @description The notes that changed, each under the id it was sent with, and nothing else. Empty when nothing changed or every change was refused. */
+            notes: components["schemas"]["RevisedNote"][];
+            /** @description Editable notes the model tried to change but the server refused, so a partial result is never silent. Never overlaps notes. */
+            skippedNoteIds: string[];
+        };
+        /** @description A revision is not re-verified against the note's sources, which the request does not carry. The client should mark the note as edited. */
+        RevisedNote: {
+            /** Format: uuid */
+            id: string;
+            /** @description Always the type the note was sent with. */
+            noteType: components["schemas"]["NoteType"];
+            /** @description All fields of the note, not only the changed ones, shaped and validated as in GeneratedNote. Cloze numbers and addReverse are the ones the note was sent with. */
+            fields: {
+                [key: string]: unknown;
+            };
+        };
         Problem: {
             /** Format: uri */
             type: string;
@@ -634,6 +738,38 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    createChatTurn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Anonymous device identifier, used for rate limiting. Version 4 UUID in canonical form only: lowercase, hyphenated, no braces or urn:uuid: prefix. The nil UUID and other versions are rejected. */
+                "X-Client-Id": components["parameters"]["ClientId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatTurnRequest"];
+            };
+        };
+        responses: {
+            /** @description The reply to the last turn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTurnReply"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

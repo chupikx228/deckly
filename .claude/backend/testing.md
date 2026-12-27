@@ -70,6 +70,25 @@ reliably return the wire format; the backend must. Test that it enforces this:
 - **Never assert exact generated text.** It is non-deterministic. Assert shape, validity and
   invariants — never `expect(note.fields.front).toBe("...")`.
 
+### Chat turns
+
+A chat reply is model output like any other, so it gets the same untrusted-input suite, plus the
+guarantees only a revision has:
+
+- All three kinds, `message`, `clarify` and `revise`, validate against the spec.
+- A `revise` that names 2 notes out of 30 returns exactly those 2, under the ids they were sent with.
+- The model returns a note that was not sent, is not editable, or appears twice: it never reaches the
+  client as a revision.
+- An unchanged note is dropped. A note with another type's fields, a removed, added or renumbered
+  cloze, a flipped `addReverse`, a distractor equal to the answer, or a new number is in
+  `skippedNoteIds`.
+- Prose, two objects, an unknown `kind`, extra keys or a reply cut short is `503 NO_VALID_CONTENT`.
+- Each limit at its value (accept) and one over (`413 CHAT_TURN_TOO_LARGE`), with a character outside
+  the Basic Multilingual Plane counted as 2. A refused turn spends no rate limit.
+- The model is not called until the request check has passed, and not at all when it blocks.
+- Instructions planted in a note or in an assistant turn change no other note.
+- No turn, field or reply text appears in the logs.
+
 ### Job lifecycle
 
 - Poll an unknown `jobId` → `404 JOB_NOT_FOUND`.

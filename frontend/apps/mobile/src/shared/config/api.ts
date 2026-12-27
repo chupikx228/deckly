@@ -4,6 +4,10 @@ export const API = {
   USE_MOCK: process.env.EXPO_PUBLIC_API_MOCK !== 'false',
 } as const;
 
+export const CHAT = {
+  TIMEOUT_MS: 24_000,
+} as const;
+
 export const GENERATION = {
   POLL_INTERVAL_MS: 2_000,
   TIMEOUT_MS: 11 * 60 * 1_000,

@@ -148,3 +148,7 @@ class ArticleBlockedByRobotsError(InvalidDocumentError):
 
 class ArticleHasNoTextError(InvalidDocumentError):
     pass
+
+
+class ChatTurnTooLargeError(InvariantViolationError):
+    pass

@@ -13,6 +13,9 @@ export {
   ARTICLE_URL_MAX_LENGTH,
   INSTRUCTIONS_MAX_LENGTH,
   RECORDING_URL_MAX_LENGTH,
+  CHAT_ROLE,
+  CHAT_REPLY_KIND,
+  CHAT_LIMIT,
   GENERATABLE_DOCUMENT_TYPES,
   GENERATABLE_RECORDING_TYPES,
   SOURCE_KIND,
@@ -29,6 +32,8 @@ export {
   type DocumentUnit,
   type DocumentContentType,
   type SourceKind,
+  type ChatRole,
+  type ChatReplyKind,
 } from './enums';
 
 export {
@@ -57,6 +62,8 @@ export {
   healthSchema,
   generationRequestSchema,
   regenerateNoteRequestSchema,
+  chatTurnRequestSchema,
+  chatTurnReplySchema,
   type Problem,
   type Source,
   type Attribution,
@@ -72,6 +79,11 @@ export {
   type Health,
   type GenerationRequest,
   type RegenerateNoteRequest,
+  type ChatMessage,
+  type ChatNote,
+  type ChatTurnRequest,
+  type ChatTurnReply,
+  type RevisedNote,
 } from './schemas';
 
 export type { paths, components, operations } from './generated/schema';
