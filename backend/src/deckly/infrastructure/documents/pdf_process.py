@@ -18,6 +18,8 @@ from deckly.application.exceptions import EncryptedDocumentError, UnreadableDocu
 from deckly.infrastructure.documents.pdf_guard import DEADLINE_EXIT, MEMORY_CEILING_EXIT
 from deckly.infrastructure.documents.pdf_output import PDF_OUTPUT, PdfRefusal, RefusedPdf
 from deckly.infrastructure.documents.units import UnitsRead
+from deckly.infrastructure.gate import MeteredGate
+from deckly.infrastructure.observability.metrics import Metrics
 from deckly.infrastructure.transcription.process import Finished, Stop, supervise
 
 logger = logging.getLogger(__name__)
@@ -28,9 +30,6 @@ WORKDIR_PREFIX = "deckly-pdf-"
 READ_CHUNK_BYTES = 64 * 1024
 MAX_JSON_BYTES_PER_CHARACTER = 6
 OUTPUT_OVERHEAD_BYTES = 64 * 1024
-MEBIBYTE = 1024 * 1024
-DEFAULT_KILL_BYTES = 185 * MEBIBYTE
-DEFAULT_LIMIT_BYTES = 249 * MEBIBYTE
 SINGLE_MALLOC_ARENA = "1"
 
 
@@ -70,8 +69,8 @@ def refused(reason: PdfParseReason, message: str) -> PdfAnswer:
 class PdfExtractorInvocation:
     max_characters: int
     deadline_seconds: float
-    kill_bytes: int = DEFAULT_KILL_BYTES
-    limit_bytes: int = DEFAULT_LIMIT_BYTES
+    kill_bytes: int
+    limit_bytes: int
     command: tuple[str, ...] = EXTRACTOR_COMMAND
 
     @property
@@ -153,10 +152,13 @@ def interpret(finished: Finished[bytes | None]) -> PdfAnswer:
 @dataclass(frozen=True, slots=True)
 class SubprocessPdfReader:
     invocation: PdfExtractorInvocation
+    gate: MeteredGate
+    metrics: Metrics
 
     async def read(self, document_id: UUID, content: bytes) -> UnitsRead:
-        async with private_copy(content) as document:
+        async with self.gate.slot(), private_copy(content) as document:
             answer = await self._ask(self.invocation.arguments(document), document.parent)
+        self.metrics.pdf_parses.labels(reason=answer.reason).inc()
         if isinstance(answer.result, UnreadableDocumentError):
             logger.warning(
                 "pdf_parse_refused",

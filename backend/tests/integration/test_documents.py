@@ -37,6 +37,7 @@ from deckly.domain.source import CitationUnit, DocumentSource
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
 from deckly.infrastructure.documents.parser import DocumentTextParser
+from deckly.infrastructure.documents.pdf_process import SubprocessPdfReader
 from deckly.infrastructure.documents.store import (
     DocumentStatus,
     PostgresDocumentHousekeeping,
@@ -841,6 +842,7 @@ async def test_worker_wires_document_generation_with_the_configured_limits(setti
     assert isinstance(parser, DocumentTextParser)
     assert parser.max_characters == settings.limits.document_max_source_characters
     assert parser.deadline_seconds == settings.limits.document_parse_deadline_seconds
+    assert isinstance(parser.pdf, SubprocessPdfReader)
 
 
 async def test_document_generation_runs_the_real_pipeline_and_polls_like_a_topic_job(

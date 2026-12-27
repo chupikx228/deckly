@@ -76,7 +76,7 @@ from tests.transport.openapi import spec_errors
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
-KEYED_JOB_TIMEOUT = 720
+KEYED_JOB_TIMEOUT = 840
 KEYED_RECORDING_JOB_TIMEOUT = 1080
 
 RECORDED_SEARCH = json.loads((FIXTURES / "commons_heart_diagram_search.json").read_text())

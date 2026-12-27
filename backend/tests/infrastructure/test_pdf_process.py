@@ -7,11 +7,13 @@ import tempfile
 import time
 import zlib
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from deckly.application.exceptions import EncryptedDocumentError, UnreadableDocumentError
+from deckly.config import DEFAULT_DOCUMENT_PARSE_KILL_BYTES, DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES
 from deckly.infrastructure.documents import pdf, pdf_process
 from deckly.infrastructure.documents.pdf_guard import DEADLINE_EXIT, LINUX, MEMORY_CEILING_EXIT
 from deckly.infrastructure.documents.pdf_process import (
@@ -20,6 +22,8 @@ from deckly.infrastructure.documents.pdf_process import (
     SubprocessPdfReader,
 )
 from deckly.infrastructure.documents.units import UnitsRead
+from deckly.infrastructure.gate import MeteredGate
+from deckly.infrastructure.observability.metrics import DOCUMENT_PARSE_GATE
 from tests.document_files import (
     MIB,
     TOPIC_TEXT,
@@ -34,15 +38,23 @@ from tests.document_files import (
     text_pdf,
 )
 from tests.documents import InProcessPdfReader, document, pdf_bytes
+from tests.fakes import fresh_metrics
 from tests.logs import captured_json_logs
 
 pytestmark = pytest.mark.anyio
 
 MAX_CHARACTERS = 4000
 DEADLINE_SECONDS = 30.0
+INVOCATION = PdfExtractorInvocation(
+    max_characters=MAX_CHARACTERS,
+    deadline_seconds=DEADLINE_SECONDS,
+    kill_bytes=DEFAULT_DOCUMENT_PARSE_KILL_BYTES,
+    limit_bytes=DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES,
+)
 DOCUMENT_ID = document(1).document_id
 SECOND_TEXT = "A diamond marks a priority road. A white bar on red means no entry for any vehicle."
 REPEATED_STREAM_CEILING_SECONDS = 5.0
+KILLED_CHILD_CEILING_SECONDS = 20.0
 NO_OPEN_KEY = ""
 FAKE_OPEN_KEY = "fake-open-key"
 FAKE_EDIT_KEY = "fake-edit-key"
@@ -58,13 +70,28 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
+def running(invocation: PdfExtractorInvocation, slots: int = 2) -> SubprocessPdfReader:
+    metrics = fresh_metrics()
+    gate = MeteredGate(asyncio.Semaphore(slots), DOCUMENT_PARSE_GATE, metrics, time.monotonic)
+    return SubprocessPdfReader(invocation=invocation, gate=gate, metrics=metrics)
+
+
 def reader(deadline_seconds: float = DEADLINE_SECONDS) -> SubprocessPdfReader:
-    return SubprocessPdfReader(PdfExtractorInvocation(MAX_CHARACTERS, deadline_seconds))
+    return running(replace(INVOCATION, deadline_seconds=deadline_seconds))
 
 
-def scripted(script: str, deadline_seconds: float = DEADLINE_SECONDS) -> SubprocessPdfReader:
+def scripted(script: str, deadline_seconds: float = DEADLINE_SECONDS, slots: int = 2) -> SubprocessPdfReader:
     command = (sys.executable, "-I", "-c", script)
-    return SubprocessPdfReader(PdfExtractorInvocation(MAX_CHARACTERS, deadline_seconds, command=command))
+    return running(replace(INVOCATION, deadline_seconds=deadline_seconds, command=command), slots)
+
+
+def parses(refusing: SubprocessPdfReader) -> dict[str, float]:
+    return {
+        sample.labels["reason"]: sample.value
+        for metric in refusing.metrics.pdf_parses.collect()
+        for sample in metric.samples
+        if sample.name.endswith("_total")
+    }
 
 
 async def refusal(
@@ -74,6 +101,7 @@ async def refusal(
         await refusing.read(DOCUMENT_ID, content)
     [line] = logs.named("pdf_parse_refused")
     assert LEAKED_TEXT not in logs.text
+    assert parses(refusing) == {str(line["reason"]): 1}
     return raised.value, line
 
 
@@ -124,7 +152,10 @@ async def in_process(content: bytes) -> UnitsRead:
     ids=["pages", "over the character budget", "escapes", "owner password", "blank", "operators"],
 )
 async def test_child_reads_exactly_what_the_same_code_reads_in_process(scratch: Path, content: bytes) -> None:
-    assert await reader().read(DOCUMENT_ID, content) == await in_process(content)
+    reading = reader()
+
+    assert await reading.read(DOCUMENT_ID, content) == await in_process(content)
+    assert parses(reading) == {PdfParseReason.OK: 1}
     assert leftovers(scratch) == []
 
 
@@ -176,9 +207,9 @@ async def test_content_stream_at_the_operator_cap_is_still_read_under_the_ceilin
 
 @pytest.mark.skipif(platform.system() != LINUX, reason="only Linux enforces an address-space limit")
 async def test_hard_limit_alone_stops_a_single_jump_past_the_ceiling() -> None:
-    invocation = PdfExtractorInvocation(MAX_CHARACTERS, DEADLINE_SECONDS, kill_bytes=4096 * MIB)
+    unwatched = replace(INVOCATION, kill_bytes=4096 * MIB)
 
-    _, line = await refusal(SubprocessPdfReader(invocation), ascii85_run_length_pdf())
+    _, line = await refusal(running(unwatched), ascii85_run_length_pdf())
 
     assert line["reason"] == PdfParseReason.MEMORY_CEILING
 
@@ -203,8 +234,11 @@ async def test_child_over_its_deadline_is_killed_with_everything_it_started(
         f"open({str(child_file)!r}, 'w').write(str(p.pid)); time.sleep(60)"
     )
 
+    started = time.monotonic()
+
     _, line = await refusal(scripted(script, deadline_seconds=1.0))
 
+    assert time.monotonic() - started < KILLED_CHILD_CEILING_SECONDS
     assert line["reason"] == PdfParseReason.TIMEOUT
     assert is_gone(wait_for_pid(pid_file))
     assert is_gone(wait_for_pid(child_file))
@@ -230,10 +264,12 @@ async def test_read_cancelled_while_the_copy_is_written_leaves_nothing_behind(
     scratch: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write = pdf_process.write_private_copy
+    written: list[Path] = []
 
     def slow_write(directory: Path, content: bytes) -> Path:
         time.sleep(0.3)
-        return write(directory, content)
+        written.append(write(directory, content))
+        return written[-1]
 
     monkeypatch.setattr(pdf_process, "write_private_copy", slow_write)
     task = asyncio.create_task(scripted("raise SystemExit(9)").read(DOCUMENT_ID, b"copy"))
@@ -243,6 +279,7 @@ async def test_read_cancelled_while_the_copy_is_written_leaves_nothing_behind(
     with pytest.raises(asyncio.CancelledError):
         await task
 
+    assert len(written) == 1
     assert leftovers(scratch) == []
 
 
@@ -324,7 +361,7 @@ async def test_answer_past_the_output_cap_is_stopped_while_it_is_written(scratch
 
 
 async def test_answer_at_the_output_cap_is_read_whole_and_one_byte_more_is_not() -> None:
-    cap = PdfExtractorInvocation(MAX_CHARACTERS, DEADLINE_SECONDS).max_output_bytes
+    cap = INVOCATION.max_output_bytes
     shell = '{"kind":"text","pages":[],"blank":0,"garbled":0}'
 
     read = await scripted(f"import sys; sys.stdout.write({shell!r}.ljust({cap}))").read(DOCUMENT_ID, b"")
@@ -340,3 +377,47 @@ def test_child_environment_has_no_path_a_private_home_and_one_malloc_arena(tmp_p
     assert environment["PATH"] == ""
     assert environment["HOME"] == environment["TMPDIR"] == str(tmp_path)
     assert environment["MALLOC_ARENA_MAX"] == "1"
+
+
+async def test_only_as_many_children_run_at_once_as_the_gate_has_slots(tmp_path: Path) -> None:
+    script = (
+        "import os, sys, time, pathlib; folder = pathlib.Path({folder!r}); "
+        "mine = folder / f'run-{{os.getpid()}}'; mine.touch(); time.sleep(0.2); "
+        "(folder / f'saw-{{os.getpid()}}').write_text(str(len(list(folder.glob('run-*'))))); mine.unlink(); "
+        "sys.stdout.write({answer!r})"
+    ).format(folder=str(tmp_path), answer='{"kind":"text","pages":[],"blank":0,"garbled":0}')
+    reading = scripted(script, slots=2)
+
+    await asyncio.gather(*(reading.read(DOCUMENT_ID, b"") for _ in range(6)))
+
+    seen = await asyncio.to_thread(lambda: [int(path.read_text()) for path in tmp_path.glob("saw-*")])
+    assert len(seen) == 6
+    assert max(seen) == 2
+    assert not reading.gate.gate.locked()
+
+
+async def test_waiting_for_a_slot_does_not_spend_the_parse_deadline() -> None:
+    answer = '{"kind":"text","pages":[],"blank":0,"garbled":0}'
+    script = f"import sys, time; time.sleep(0.6); sys.stdout.write({answer!r})"
+    reading = scripted(script, deadline_seconds=1.5, slots=1)
+
+    await asyncio.gather(*(reading.read(DOCUMENT_ID, b"") for _ in range(4)))
+
+    assert parses(reading) == {PdfParseReason.OK: 4}
+
+
+async def test_refused_and_cancelled_reads_give_their_slot_back(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    reading = scripted(RECORD_PID.format(path=str(pid_file)) + "time.sleep(60)", slots=1)
+    task = asyncio.create_task(reading.read(DOCUMENT_ID, b""))
+    await asyncio.to_thread(wait_for_pid, pid_file)
+    assert reading.gate.gate.locked()
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not reading.gate.gate.locked()
+
+    crashing = scripted("raise SystemExit(1)", slots=1)
+    await refusal(crashing)
+    assert not crashing.gate.gate.locked()

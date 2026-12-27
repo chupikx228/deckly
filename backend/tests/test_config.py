@@ -14,6 +14,9 @@ from deckly.config import (
     DEFAULT_ARTICLE_URL_SERVER_FETCHES_PER_WINDOW,
     DEFAULT_ARTICLE_URL_TIMEOUT_SECONDS,
     DEFAULT_ARTICLE_URL_WINDOW_SECONDS,
+    DEFAULT_DOCUMENT_PARSE_KILL_BYTES,
+    DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES,
+    DEFAULT_DOCUMENT_PARSE_MAX_CONCURRENCY,
     DEFAULT_DOCUMENT_UPLOAD_MAX_CONCURRENCY,
     DEFAULT_DOCUMENT_UPLOAD_MEMORY_BUDGET_BYTES,
     DEFAULT_DOCUMENT_UPLOAD_READ_TIMEOUT_SECONDS,
@@ -41,7 +44,6 @@ from deckly.config import (
     DEFAULT_VISION_IMAGE_MAX_BYTES,
     DEFAULT_VISION_PHASE_DEADLINE_SECONDS,
     DOCUMENT_DOWNLOAD_PEAK_COPIES,
-    DOCUMENT_PARSE_WORKING_SET_BYTES,
     DOCUMENT_UPLOAD_MEMORY_SAFETY_MARGIN,
     MAX_ARTICLE_URL_CONCURRENCY,
     MAX_ARTICLE_URL_TIMEOUT_SECONDS,
@@ -70,6 +72,7 @@ from deckly.config import (
     MEASURED_TRANSCRIPTION_REAL_TIME_FACTOR,
     MEBIBYTE,
     MEDIA_URL_MIN_VALIDITY_SECONDS,
+    MIN_DOCUMENT_PARSE_KILL_BYTES,
     MIN_DOCUMENT_RETENTION_SECONDS,
     MIN_JOB_RETENTION_SECONDS,
     RECORDING_URL_SUBPROCESS_PEAK_BYTES,
@@ -102,6 +105,7 @@ from deckly.domain.chat import (
     MAX_CHAT_TURNS,
     ChatLimits,
 )
+from deckly.infrastructure.documents.archive import MAX_TOTAL_PART_BYTES
 from deckly.infrastructure.media.licensing import MIN_IMAGE_SIDE
 from deckly.infrastructure.search.parser import MIN_VISIBLE_CHARACTERS
 
@@ -253,10 +257,15 @@ LIMIT_ENVIRONMENT = {
     "DECKLY_LIMIT_DOCUMENT_PARSE_DEADLINE_SECONDS": "1",
 }
 SHIPPED_DOCUMENT_MAX_BYTES = 25 * MEBIBYTE
-LARGEST_DOCUMENT_JOB_PEAK_BYTES = 2 * MAX_DOCUMENT_BYTES
-LARGEST_DOCUMENT_WORKER_BUDGET_BYTES = WORKER_MAX_JOBS * LARGEST_DOCUMENT_JOB_PEAK_BYTES
-PARSE_AND_DOWNLOAD_PEAKS_MEET_BYTES = 80 * MEBIBYTE
-LARGEST_LIMIT_THE_DEFAULT_WORKER_BUDGET_FITS = 48 * MEBIBYTE
+PDF_JOBS = 2
+OTHER_JOBS = 8
+PDF_PROCESS_CEILING_BYTES = 249 * MEBIBYTE
+LARGEST_DOCUMENT_WORKER_BUDGET_BYTES = OTHER_JOBS * 2 * MAX_DOCUMENT_BYTES + PDF_JOBS * (
+    MAX_DOCUMENT_BYTES + PDF_PROCESS_CEILING_BYTES
+)
+PARSE_AND_DOWNLOAD_PEAKS_MEET_BYTES = 64 * MEBIBYTE
+SHIPPED_WORKER_WORST_CASE_BYTES = 1260 * MEBIBYTE
+LARGEST_LIMIT_THE_DEFAULT_WORKER_BUDGET_FITS = 27 * MEBIBYTE
 SHIPPED_RECORDING_MAX_BYTES = 48 * MEBIBYTE
 SHIPPED_RECORDING_UPLOAD_SHARE_BYTES = (
     2 * SHIPPED_RECORDING_MAX_BYTES + RECORDING_URL_SUBPROCESS_PEAK_BYTES
@@ -542,6 +551,7 @@ DEADLINES_SECONDS = 40 + 240 + 20 + 15 + 20
 DEFAULT_GATE_WAIT_SECONDS = 2 * 3 * 20
 DOCUMENT_DEADLINES_SECONDS = 15 + 1 + 20 + 240 + 20 + 15 + 20
 DEFAULT_DOCUMENT_GATE_WAIT_SECONDS = 3 * 3 * 20
+PARSE_GATE_WAIT_SECONDS = 4 * 1
 
 
 def settings_at_default_moderation_concurrency(
@@ -617,7 +627,7 @@ def test_job_timeout_past_the_topic_path_but_not_the_document_path_with_its_extr
 
 @pytest.mark.parametrize(
     "job_timeout_seconds",
-    [DOCUMENT_DEADLINES_SECONDS + DEFAULT_DOCUMENT_GATE_WAIT_SECONDS, 500],
+    [DOCUMENT_DEADLINES_SECONDS + DEFAULT_DOCUMENT_GATE_WAIT_SECONDS + PARSE_GATE_WAIT_SECONDS, 500],
 )
 def test_job_timeout_that_the_document_deadlines_fit_but_its_gate_wait_overflows_is_rejected(
     clean_environment: pytest.MonkeyPatch, job_timeout_seconds: int
@@ -629,7 +639,7 @@ def test_job_timeout_that_the_document_deadlines_fit_but_its_gate_wait_overflows
 def test_job_timeout_one_second_past_the_document_deadlines_and_three_gate_waits_is_accepted(
     clean_environment: pytest.MonkeyPatch,
 ) -> None:
-    timeout = DOCUMENT_DEADLINES_SECONDS + DEFAULT_DOCUMENT_GATE_WAIT_SECONDS + 1
+    timeout = DOCUMENT_DEADLINES_SECONDS + DEFAULT_DOCUMENT_GATE_WAIT_SECONDS + PARSE_GATE_WAIT_SECONDS + 1
 
     settings = settings_at_default_moderation_concurrency(clean_environment, timeout)
 
@@ -664,9 +674,10 @@ def test_document_deadlines_that_fill_the_job_timeout_are_rejected_even_when_the
             **overrides,
         )
 
+    parse_gate_wait = 4 * int(overrides.get("DECKLY_LIMIT_DOCUMENT_PARSE_DEADLINE_SECONDS", "1"))
     settings = settings_from_environment(
         clean_environment,
-        DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS=str(document_deadlines + 1),
+        DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS=str(document_deadlines + parse_gate_wait + 1),
         **overrides,
     )
     assert settings.document_deadlines_seconds == document_deadlines
@@ -730,6 +741,34 @@ def test_shipped_env_example_passes_every_startup_check(
         > settings.document_deadlines_seconds
         + settings.providers.document_moderation_gate_worst_case_wait_seconds
     )
+
+
+def test_job_timeout_error_names_the_exact_minimum_for_the_shipped_settings(
+    clean_environment: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    shipped = Path(__file__).parent.parent / ".env.example"
+    (tmp_path / ".env").write_text(shipped.read_text())
+    name = "DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS"
+    clean_environment.setenv(name, "675")
+    expected = rf"parsing slots \(120s\).*{name} to at least 676s \(it is 675s\)"
+
+    with pytest.raises(ValueError, match=expected):
+        load_settings()
+
+    clean_environment.setenv(name, "676")
+    assert load_settings().generation_job_timeout_floor_seconds == 676
+
+
+@pytest.mark.parametrize("timeout", [1, 330, 400, 570])
+def test_every_job_timeout_error_names_a_minimum_that_is_then_accepted(
+    clean_environment: pytest.MonkeyPatch, tmp_path: Path, timeout: int
+) -> None:
+    shipped = Path(__file__).parent.parent / ".env.example"
+    (tmp_path / ".env").write_text(shipped.read_text())
+    clean_environment.setenv("DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS", str(timeout))
+
+    with pytest.raises(ValueError, match="to at least 676s"):
+        load_settings()
 
 
 def test_source_character_limit_too_small_to_keep_any_page_is_rejected(
@@ -2038,7 +2077,11 @@ def test_document_worker_memory_budget_defaults_to_the_documented_twelve_hundred
 
 def test_document_worker_memory_model_uses_the_measured_figures() -> None:
     assert DOCUMENT_DOWNLOAD_PEAK_COPIES == 2
-    assert DOCUMENT_PARSE_WORKING_SET_BYTES == PARSE_AND_DOWNLOAD_PEAKS_MEET_BYTES
+    assert MAX_TOTAL_PART_BYTES == PARSE_AND_DOWNLOAD_PEAKS_MEET_BYTES
+    assert DEFAULT_DOCUMENT_PARSE_KILL_BYTES == 185 * MEBIBYTE
+    assert DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES == PDF_PROCESS_CEILING_BYTES
+    assert DEFAULT_DOCUMENT_PARSE_MAX_CONCURRENCY == PDF_JOBS
+    assert WORKER_MAX_JOBS == PDF_JOBS + OTHER_JOBS
 
 
 @pytest.mark.parametrize(
@@ -2073,28 +2116,24 @@ def test_default_size_limit_fits_the_default_worker_memory_budget_and_is_accepte
 ) -> None:
     settings = limit_settings_with(clean_environment)
 
-    assert (
-        WORKER_MAX_JOBS * settings.document_worker_job_peak_bytes
-        < settings.document_worker_memory_budget_bytes
-    )
+    assert settings.worker_worst_case_bytes() == SHIPPED_WORKER_WORST_CASE_BYTES
+    assert settings.document_worker_memory_budget_bytes > SHIPPED_WORKER_WORST_CASE_BYTES
 
 
 def test_budget_exactly_equal_to_the_worst_case_is_accepted(clean_environment: pytest.MonkeyPatch) -> None:
-    worst_case = WORKER_MAX_JOBS * (SHIPPED_DOCUMENT_MAX_BYTES + PARSE_AND_DOWNLOAD_PEAKS_MEET_BYTES)
-
     settings = limit_settings_with(
-        clean_environment, DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(worst_case)
+        clean_environment,
+        DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(SHIPPED_WORKER_WORST_CASE_BYTES),
     )
 
-    assert settings.document_worker_memory_budget_bytes == worst_case
+    assert settings.document_worker_memory_budget_bytes == SHIPPED_WORKER_WORST_CASE_BYTES
 
 
 def test_budget_one_byte_under_the_worst_case_is_rejected(clean_environment: pytest.MonkeyPatch) -> None:
-    worst_case = WORKER_MAX_JOBS * (SHIPPED_DOCUMENT_MAX_BYTES + PARSE_AND_DOWNLOAD_PEAKS_MEET_BYTES)
-
     with pytest.raises(ValidationError, match="exceeds the worker memory budget"):
         limit_settings_with(
-            clean_environment, DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(worst_case - 1)
+            clean_environment,
+            DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(SHIPPED_WORKER_WORST_CASE_BYTES - 1),
         )
 
 
@@ -2143,15 +2182,98 @@ def test_worker_memory_budget_error_reports_every_term_and_the_single_process_as
         )
 
     message = str(raised.value)
-    assert f"worker job concurrency ({WORKER_MAX_JOBS})" in message
-    assert f"({2 * MAX_DOCUMENT_BYTES} bytes" in message
-    assert f"size limit ({MAX_DOCUMENT_BYTES} bytes)" in message
-    assert f"{DOCUMENT_PARSE_WORKING_SET_BYTES} bytes of parser working set" in message
+    assert f"{PDF_JOBS} jobs parsing a PDF" in message
+    assert f"({MAX_DOCUMENT_BYTES + PDF_PROCESS_CEILING_BYTES} bytes each" in message
+    assert f"enforced ceiling of the parsing process, {PDF_PROCESS_CEILING_BYTES} bytes" in message
+    assert f"{OTHER_JOBS} other jobs" in message
+    assert f"({2 * MAX_DOCUMENT_BYTES} bytes each" in message
+    assert f"{MAX_TOTAL_PART_BYTES} bytes of presentation parts" in message
+    assert "DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY" in message
+    assert "DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES" in message
     assert f"is {LARGEST_DOCUMENT_WORKER_BUDGET_BYTES} bytes" in message
     assert f"worker memory budget ({DEFAULT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES} bytes)" in message
     assert "DECKLY_LIMIT_DOCUMENT_MAX_BYTES" in message
     assert "DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES" in message
     assert "assumes a single worker process" in message
+
+
+@pytest.mark.parametrize(
+    ("parses", "ceiling", "worst_case"),
+    [
+        (1, PDF_PROCESS_CEILING_BYTES, (9 * 89 + 274) * MEBIBYTE),
+        (4, PDF_PROCESS_CEILING_BYTES, (6 * 89 + 4 * 274) * MEBIBYTE),
+        (WORKER_MAX_JOBS, PDF_PROCESS_CEILING_BYTES, 10 * 274 * MEBIBYTE),
+        (2, 512 * MEBIBYTE, (8 * 89 + 2 * 537) * MEBIBYTE),
+    ],
+)
+def test_worker_memory_model_charges_every_pdf_slot_the_enforced_ceiling(
+    clean_environment: pytest.MonkeyPatch, parses: int, ceiling: int, worst_case: int
+) -> None:
+    overrides = {
+        "DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY": str(parses),
+        "DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES": str(ceiling),
+    }
+
+    settings = limit_settings_with(
+        clean_environment, DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(worst_case), **overrides
+    )
+
+    assert settings.worker_worst_case_bytes() == worst_case
+    with pytest.raises(ValidationError, match="exceeds the worker memory budget"):
+        limit_settings_with(
+            clean_environment,
+            DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(worst_case - 1),
+            **overrides,
+        )
+
+
+def test_parse_watchdog_must_act_before_the_hard_limit(clean_environment: pytest.MonkeyPatch) -> None:
+    kill = DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES - 1
+
+    settings = limit_settings_with(clean_environment, DECKLY_LIMIT_DOCUMENT_PARSE_KILL_BYTES=str(kill))
+
+    assert settings.document_parse_kill_bytes == kill
+    with pytest.raises(ValidationError, match="must be below DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES"):
+        limit_settings_with(clean_environment, DECKLY_LIMIT_DOCUMENT_PARSE_KILL_BYTES=str(kill + 1))
+
+
+@pytest.mark.parametrize(
+    ("variable", "field", "value"),
+    [
+        ("DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY", "document_parse_max_concurrency", "0"),
+        (
+            "DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY",
+            "document_parse_max_concurrency",
+            str(WORKER_MAX_JOBS + 1),
+        ),
+        (
+            "DECKLY_LIMIT_DOCUMENT_PARSE_KILL_BYTES",
+            "document_parse_kill_bytes",
+            str(MIN_DOCUMENT_PARSE_KILL_BYTES - 1),
+        ),
+        ("DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES", "document_parse_limit_bytes", "0"),
+        ("DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES", "document_parse_limit_bytes", "249MiB"),
+    ],
+)
+def test_parse_process_limit_outside_its_bounds_is_rejected(
+    clean_environment: pytest.MonkeyPatch, variable: str, field: str, value: str
+) -> None:
+    with pytest.raises(ValidationError, match=field):
+        limit_settings_with(clean_environment, **{variable: value})
+
+
+@pytest.mark.parametrize(("slots", "waves"), [(1, 9), (2, 4), (3, 3), (4, 2), (5, 1), (9, 1), (10, 0)])
+def test_worst_case_parse_gate_wait_counts_the_waves_a_last_pdf_queues_behind(
+    clean_environment: pytest.MonkeyPatch, slots: int, waves: int
+) -> None:
+    settings = limit_settings_with(
+        clean_environment,
+        DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY=str(slots),
+        DECKLY_LIMIT_DOCUMENT_PARSE_DEADLINE_SECONDS="30",
+        DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES=str(LARGEST_DOCUMENT_WORKER_BUDGET_BYTES * 2),
+    )
+
+    assert settings.document_parse_gate_worst_case_wait_seconds == waves * 30
 
 
 def test_recording_size_limit_no_longer_moves_the_generation_worker_check(

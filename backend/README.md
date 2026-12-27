@@ -850,7 +850,7 @@ and startup refuses job timeouts that do not fit and names the exact minimums fo
 vision attempt. Memory: a job holds at most `OCCLUSION_DRAFTS_PER_JOB` thumbnails of at most
 `VISION_IMAGE_MAX_BYTES`, counted five times for the base64 and JSON copies; startup checks ten such
 jobs against `DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES` (60 MiB per job at the defaults,
-under the 105 MiB a document job can already need, so the defaults change nothing).
+under the 89 MiB any document job can already need, so the defaults change nothing).
 
 **Models measured** (Gemini free tier, one request at a time, 2026-12-06 and 2026-12-07; six
 cases: the injected-instruction fixture, a Russian-labelled heart for a Russian deck, an English eye,
@@ -878,9 +878,9 @@ immediate `503`), phase deadline (150 s) and gate (2 per process) are a free-tie
 image calls took 3.7–5.1 s, but one-word prompts to the same model took 19 s and 49 s on the same
 key, and the larger free-tier models answer `503` under load. Paid-tier and production latency are
 unmeasured; re-measure there and lower the values, which also lowers the job timeouts a vision key
-requires. At these values startup asks for at least 706 s of
+requires. At these values startup asks for at least 826 s of
 `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` and 1066 s of `DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS`
-(`.env.example` documents 720 and 1080); a server without a vision key keeps 570 and 960.
+(`.env.example` documents 840 and 1080); a server without a vision key keeps 690 and 960.
 
 **Not done here.** The app does not offer `image_occlusion` in the wizard yet (DEC-101); `/health`
 reports whether a server accepts it (see "Capabilities"). Regeneration of an image-occlusion note
@@ -953,7 +953,7 @@ MAX_ATTEMPTS}` per chunk. Because the chunks run concurrently, the filter's wall
   durations, and a bound built from the typical 2–3 s per chunk would not follow the configured
   deadlines and would pass exactly when a slow provider makes the wait matter. It is slightly
   conservative, since the judge call queues behind at most nine other jobs' chunks, not ten.
-  `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` is 570 in `.env.example`: the 555 s a document
+  `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` is 690 in `.env.example`: the 675 s a document
   job can need (see "Generating from a document") and 15 s of margin.
   The cap is not a breaker or a retry: excess calls wait for a slot and are never rejected. It
   sits outside the resilience layer, so waiting for a slot is not charged to an attempt timeout,
@@ -1079,6 +1079,9 @@ other libraries:
 - A fetch that overruns its whole deadline is one of these failures, counted as `outcome="timed_out"`
   with `reason=fetch_timeout`, and one cancelled by the server (a shutdown, not a client disconnect) is
   `outcome="cancelled"` with `reason=cancelled`; neither has an alert rule.
+- `pdf_parse_refused` carries the `document_id`, the exception class in `error` and a `reason` from
+  `PdfParseReason`. The parsing process's stderr is never logged, because pypdf's warnings can quote
+  the document.
 
 What this costs: the wording of an error is gone, so a failure that shares its class, status and code
 with another can only be told apart by its frames, or by reproducing it.
@@ -1118,6 +1121,7 @@ exposing metrics rather than refusing to start.
 | `deckly_gate_wait_seconds`                                                 | `gate`, `outcome`                   | worker  |
 | `deckly_rate_limit_rejections_total`                                       | `limit`                             | API     |
 | `deckly_occlusion_drafts_total`                                            | `outcome`                           | worker  |
+| `deckly_pdf_parses_total`                                                  | `reason`                            | worker  |
 
 Throughput is the rate of `jobs_finished_total`; failure rates are the `failed` share of a
 histogram's `_count`; the cache hit rate is `hit` over all lookups. Queue depth is read from
@@ -1136,6 +1140,14 @@ one was free. `outcome` is `acquired` when the call got its slot, and `abandoned
 cancelled while still queued (its job timed out or was stopped): that observation is the time it
 had waited up to the cancellation. The worst waits are therefore in `abandoned`; watch
 `rate(..._count{outcome="abandoned"})` against the `acquired` rate.
+
+`gate="document_parse"` is the worker's gate for PDF parsing processes, with the same three series and
+`DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY` as its ceiling. `deckly_pdf_parses_total{reason}` counts
+what became of each parse: `ok`, `unreadable` (damaged, or over one of the parser's own limits),
+`encrypted`, `memory_ceiling`, `timeout`, `crash` or `invalid_output`. A parse cancelled with its job is
+not counted. The client sees the same `DOCUMENT_UNREADABLE` for every refusal but `encrypted`, so
+`deckly_pdf_parses_total{reason="memory_ceiling"}` rising is the sign that legitimate PDFs are hitting
+the ceiling: look up the `document_id` of the `pdf_parse_refused` lines.
 
 The API process has a gate of its own, `gate="document_upload"` (see "Documents"), reported with the
 same three series, so the same saturation query works for it. It never queues, so every wait it
@@ -1352,8 +1364,9 @@ the text and in the file name are defused, a unit more than a tenth binary garba
 font without a Unicode map extracts as garbage). Units without text are skipped without shifting
 the numbering. Text is cut at a word boundary once `max_characters` is used, and later units are
 never read; a document with fewer than 50 visible characters in total fails with
-`DOCUMENT_HAS_NO_TEXT`. Extraction runs in a thread, bounded by a wall-clock deadline checked
-between units and, for PDFs, before every content-stream operator. The worker wires it with
+`DOCUMENT_HAS_NO_TEXT`. Presentations and article text are extracted in a thread and PDFs in a
+process of their own (below), bounded by a wall-clock deadline checked between units and, for PDFs,
+before every content-stream operator. The worker wires it with
 `DECKLY_LIMIT_DOCUMENT_MAX_SOURCE_CHARACTERS` and `DECKLY_LIMIT_DOCUMENT_PARSE_DEADLINE_SECONDS`.
 
 `ResilientDocumentStorage.get` (`GET` on the object store, its own `document_download` breaker and policy,
@@ -1402,7 +1415,7 @@ comparison at the next major version:
 | pypdf setting                                                                        | Default               | Why the default is acceptable                                                                         |
 | ------------------------------------------------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------------------------- |
 | `maximum_declared_stream_length`                                                     | 75 MB                 | Counts bytes of the file itself, which the upload size limit already bounds                           |
-| `array_maximum_element_count`, `dictionary_maximum_element_count`                    | 100,000               | Per object, and the file has to contain every element; many nested arrays are the open gap below      |
+| `array_maximum_element_count`, `dictionary_maximum_element_count`                    | 100,000               | Per object only; many nested arrays pass it, and the memory ceiling below stops them                  |
 | `stream_filters_maximum_length`                                                      | 16                    | Small already, and the decoding-work limit bounds the chain                                           |
 | `flate_maximum_columns`, `flate_maximum_row_length`                                  | 250,000 and 4 million | The predictor works on data already capped at 16 MiB                                                  |
 | `image_maximum_buffer_size`                                                          | 75 MB                 | Images are never extracted; an inline image is only skipped, inside a content stream capped at 16 MiB |
@@ -1426,15 +1439,58 @@ lists one stream 800 times ran for 24 s past a 15 s deadline. The helper decodes
 once through `get_data()`, which keeps the result for pypdf to reuse, checks the deadline between
 streams and stops at the 16 MiB cap; the same file now takes under 0.1 s.
 
-**Open gap (DEC-114).** The worker memory check below assumes 80 MiB of working set per parse.
-Three crafted PDFs exceed it, on pypdf 6.21.4 and on 7.4.2 alike (`tracemalloc` peaks):
+**A process per PDF, with a memory ceiling (DEC-114).** The limits above do not bound memory: they
+count bytes, entries and operators one stream or object at a time, and pypdf has no setting for the
+total. Crafted PDFs on pypdf 7.4.2, peak memory of the parse alone (`tracemalloc`) and of the whole
+process (resident, macOS / Linux), before this and with it:
 
-- ASCII85 combined with RunLength: 686 MiB.
-- Deeply nested arrays: 567 MiB.
-- A content stream at the 500,000-operator cap: 112 MiB.
+| Crafted PDF                                   | File   | Python allocations | Process before         | Now                                      |
+| --------------------------------------------- | ------ | ------------------ | ---------------------- | ---------------------------------------- |
+| ASCII85 combined with RunLength               | 3.9 MB | 682 MiB            | 826 / 735 MiB          | refused at the hard limit (Linux)        |
+| Deeply nested arrays                          | 16 MB  | 552 MiB            | 580 / 593 MiB          | refused by the watchdog at about 187 MiB |
+| The same arrays in a compressed object stream | 16 KB  | 627 MiB            | 697 / 715 MiB          | refused by the watchdog at 187–193 MiB   |
+| Four such object streams                      | 64 KB  | not measured       | 2,352 MiB (macOS only) | refused by the watchdog at about 188 MiB |
+| A content stream at the 500,000-operator cap  | 2 KB   | 112 MiB            | 159 / 155 MiB          | read, at 141–166 MiB (Linux)             |
 
-pypdf has no setting that bounds the first two. Until DEC-114 is done, the startup check does not
-cover such a file.
+The fourth has no natural bound: every further object stream adds about 16 KB to the file and 600 MiB
+to the process until the deadline. A scan of the file before parsing would not help, because the
+arrays are only visible once their stream is inflated.
+
+So `documents/pdf_process.py` runs each PDF through
+`python -I -m deckly.infrastructure.documents.pdf_extractor`, supervised like the article extractor and
+the transcription engine: an argument list, an empty `PATH`, its own process group, killed at the parse
+deadline or on cancellation, its JSON answer read through a cap and validated with pydantic. All the
+limits above still apply inside it. Two guards bound its memory (`documents/pdf_guard.py`):
+
+- A **watchdog** thread reads the process's resident memory every 10 ms and ends it past
+  `DECKLY_LIMIT_DOCUMENT_PARSE_KILL_BYTES` (185 MiB). It is needed because pypdf turns a `MemoryError`
+  inside an array or dictionary into a skipped object, so with the hard limit alone some of these files
+  came back as a success with content missing. It also ends the process shortly after its deadline, so a
+  child whose worker died does not keep running.
+- A **hard limit** on address space, `RLIMIT_AS` at `DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES`
+  (249 MiB), catches a single allocation too fast for the watchdog. Resident memory cannot exceed
+  address space, so this is the number the worker memory check uses. The process runs with
+  `MALLOC_ARENA_MAX=1`: a second glibc arena reserves address space nobody uses, and with it the hard
+  limit was reached first, silently.
+
+**The guarantee holds on Linux only.** macOS refuses these limits, so there the watchdog works alone and
+is best effort: the ASCII85 file reached 597 MiB before it was stopped. macOS is for development; deploy
+the worker on Linux.
+
+_Choosing the two values._ The process holds the document as well, so both include
+`DECKLY_LIMIT_DOCUMENT_MAX_BYTES`: at 25 MiB that leaves 160 MiB for the interpreter (65 MiB on Linux
+with the parser loaded) and the parse. When you raise the size limit, raise both by the same amount and
+keep the hard limit about 64 MiB above the watchdog (startup only requires it to be higher). Each byte
+of the hard limit costs the worker memory budget one byte per parsing slot. The largest of 73 sample
+PDFs took 65 MiB on macOS, and a synthetic 25 MiB file with one very busy page 117 MiB (115 MiB on
+Linux).
+
+Over the ceiling, past the deadline, a crash or an invalid answer are all `DOCUMENT_UNREADABLE`; a
+password is still `DOCUMENT_ENCRYPTED`. The document reaches the process as a randomly named file in a
+private (`0700`) temporary directory, removed when the read ends, however it ends; only a worker that is
+itself killed leaves one behind. The cost is about 0.12–0.15 s per PDF, most of it starting the
+interpreter. The text is identical: all 73 samples gave the same result in the process and in the
+worker, on macOS and Linux.
 
 **Extracted text can change between pypdf majors.** The raw text can differ in spacing and trailing
 whitespace. From 6.21.4 to 7.4.2, 13 of the 74 sample PDFs differed, 8 of them still after our
@@ -1558,9 +1614,11 @@ unguessable and owned by one client, so a hit can only serve the client that upl
 **Job timeout.** The budget check is per path. A topic job needs search, model, media, media judge
 and filter deadlines plus two gated stages; a document job needs the download, parse and screening
 deadlines instead of search, plus three gated stages (`TOPIC_GATED_STAGES_PER_JOB`,
-`DOCUMENT_GATED_STAGES_PER_JOB`). With `.env.example`: 335 + 120 = 455 s and 375 + 180 = 555 s, so
-`DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` is 570. Every deployment needs the new value, or the
-worker and the API refuse to start. A job from a recording is a third path with its own timeout on
+`DOCUMENT_GATED_STAGES_PER_JOB`), plus the worst-case wait for a PDF parsing slot (DEC-114): ten PDF
+jobs behind two slots wait up to ⌊9 / 2⌋ = 4 parses of 30 s, 120 s. With `.env.example`:
+335 + 120 = 455 s and 375 + 180 + 120 = 675 s, so startup requires at least 676 s (826 s with a vision
+key) and `DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS` is 690 (840). **Every deployment needs the new
+value, or the worker and the API refuse to start**; the error names the exact minimum. A job from a recording is a third path with its own timeout on
 its own worker (`DECKLY_TRANSCRIPTION_JOB_TIMEOUT_SECONDS`, see "Transcription").
 
 **Observability.** Lifecycle lines (`generation_admitted`, `generation_started`,
@@ -1573,24 +1631,28 @@ stage spans a `deckly.source_kind` attribute.
 **Worker memory** (`DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES`, default 1280 MiB). A
 document-sourced job holds its whole document in the worker's memory, and the worker runs up to
 `WORKER_MAX_JOBS` (10) jobs at once, so the same cross-check as the upload gate (DEC-81) covers it:
-the process refuses to start when 10 x the peak of one document-sourced job exceeds the budget, and
-the error names the terms and the two settings to change. The check lives in `LimitSettings`, so the
+the process refuses to start when the peaks of ten document-sourced jobs together exceed the budget, and
+the error names the terms and the settings to change. The check lives in `LimitSettings`, so the
 API and the worker both run it.
 
 _The peak of one job_ is the larger of two phases that do not overlap. **Download:** the object is
 read into a `bytearray` and then copied to `bytes`, so for a moment there are two copies of the
 document (50.2 MiB for a 25 MiB object, `tracemalloc`, measured in this repository):
-`DOCUMENT_DOWNLOAD_PEAK_COPIES` = 2. **Parse:** the document stays resident while the parser works,
-and the parser's own working set does not depend on the document's size, only on its caps: a PDF
-whose page content inflates to the 64 MiB limit peaked at 80.5 MiB with a 0.3 MiB file (the 64 MiB
-plus one 16 MiB stream being decoded), and a PPTX reads at most 64 MiB of parts in total. The model
-takes the larger, 80 MiB (`DOCUMENT_PARSE_WORKING_SET_BYTES`, taken from the parser's own limits so
-it moves with them). With the default 25 MiB limit the parse phase is the larger one: 25 + 80 =
-105 MiB per job, 1050 MiB for ten. The download phase only dominates above 80 MiB. **A third term
-since DEC-84:** two copies of the recording size limit, for the day a worker downloads a recording
-the way it downloads a document. At the 48 MiB default that is 96 MiB, under the 105 MiB parse
-peak, so it changed nothing; DEC-86 moved it to the transcription worker's own check, because the
-generation worker never downloads a recording (see "Transcription" → "Memory").
+`DOCUMENT_DOWNLOAD_PEAK_COPIES` = 2. **Parse:** the document stays resident while the parser works.
+What the parser adds depends on the format:
+
+- **A presentation** is parsed in the worker and reads at most 64 MiB of parts in total
+  (`MAX_TOTAL_PART_BYTES`): 25 + 64 = 89 MiB.
+- **A PDF** is parsed in its own process, which cannot pass
+  `DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES`: 25 + 249 = 274 MiB. Until DEC-114 the model used 80 MiB here,
+  derived from the parser's own limits, and crafted files went far past it. The figure is now an enforced
+  ceiling, on Linux.
+
+Only `DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY` (2) PDFs are parsed at once, so the check is
+2 x 274 + 8 x 89 = **1,260 MiB** against the 1,280 MiB budget. The other eight are counted at the
+presentation figure, which is more than a PDF job waiting for its slot holds. Recordings are not in this
+check: the generation worker never downloads one, and the transcription worker has its own (see
+"Transcription" → "Memory").
 
 _Why a separate budget._ The API and the worker are different processes, and in a deployment they
 get different container limits, so one shared setting would be wrong for one of them. The default
@@ -1605,27 +1667,23 @@ single worker process.** The figures are per process, so with several workers sh
 divide the budget by their number yourself.
 
 Raising `DECKLY_LIMIT_DOCUMENT_MAX_BYTES` moves both checks. With the default worker budget the
-largest limit that passes is 48 MiB (48 + 80 = 128 MiB x 10 = 1280 MiB), and the API's upload check,
-at 4 document slots next to the recordings' 2 x 48 MiB, stops it at 26 MiB first.
+largest limit that passes is 27 MiB (2 x (27 + 249) + 8 x (27 + 64) = 1,280 MiB), and the API's upload
+check has nothing to spare at 25 MiB, so it stops a larger limit first.
 
-**Parsing concurrency is not bounded, on purpose (DEC-82).** Parsing runs in a thread
-(`asyncio.to_thread`) in the worker's process, and pypdf and the XML parsing are pure Python, so
-concurrent parses share one interpreter lock with each other and with the worker's event loop, which
-runs every other job's I/O. Ten document jobs parsing together could therefore delay the other
-jobs' progress and their deadline checks (the parse deadline is wall-clock, so a starved parse
-fails sooner rather than later, with `DOCUMENT_UNREADABLE`). The mitigations would be a semaphore
-limiting concurrent parses or a process pool, and neither is built: a pool is a pattern the
-service does not have yet (separate processes, their own memory, pickling a document across the
-boundary, crash handling), and there is no evidence the problem exists. There is no production
-traffic, a parse is short next to the model, media and moderation stages of the same job, and
-per-user limits (20 jobs a day, 10 uploads an hour) keep the number of document jobs small. What
-is covered is the memory, above, since that fails hard and silently at start-up instead of
-as slowness. **Revisit this** if real usage shows document-heavy load degrading the worker: the
-`deckly_generation_stage_duration_seconds` histogram has a `source` label, so look for the
-`parsing_sources` stage of `document` jobs getting slower as concurrency rises, for the stages of
-`topic` jobs getting slower while documents are being parsed, or for `DOCUMENT_UNREADABLE` failures
-whose message names the extraction deadline. A semaphore on the parse step
-is the cheaper first move, a process pool the second.
+**PDF parsing concurrency is bounded (DEC-114).** `DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY` (2, at
+most 10) is the number of parsing processes a worker runs at once. A job past it waits for a slot, and
+its parse deadline starts only when it has one, so a queue never makes a good PDF unreadable; the
+worst wait is part of the job timeout check above. More slots shorten that wait and cost 185 MiB of
+budget each (274 instead of 89). Watch `deckly_gate_wait_seconds{gate="document_parse"}`. Since PDFs no
+longer run in the worker's process, they also stop competing with its event loop for the interpreter
+lock.
+
+**Presentation parsing is not bounded, on purpose (DEC-82).** It runs in a thread in the worker's process
+and shares the interpreter lock with the event loop, so many presentations at once could delay the other
+jobs. There is no evidence that it does: it is short next to the model, media and moderation stages of
+the same job, and per-user limits keep the number of document jobs small. **Revisit this** if the
+`parsing_sources` stage of `deckly_generation_stage_duration_seconds` slows down for `document` jobs, or
+the stages of `topic` jobs do while documents are being parsed.
 
 **Not done here.** The mobile app's contract types, Zod schema and mock transport still describe a
 topic-only request; DEC-77 (calling `POST /v1/generations` with a `documentId`) regenerates them.

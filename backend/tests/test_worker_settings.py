@@ -38,6 +38,7 @@ from deckly.domain.job import GenerationJob, JobStatus
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import OcclusionDraftHandler
 from deckly.infrastructure.clock import utc_now
+from deckly.infrastructure.documents.pdf_process import PdfExtractorInvocation, SubprocessPdfReader
 from deckly.infrastructure.llm.anthropic_client import AnthropicLlmClient
 from deckly.infrastructure.llm.deepseek_client import DeepSeekLlmClient
 from deckly.infrastructure.llm.gemini_client import GeminiLlmClient
@@ -73,6 +74,7 @@ from deckly.worker.settings import (
     SWEEP_STALE_JOBS_KEY,
     WorkerContext,
     WorkerSettings,
+    build_document_parser,
     build_llm_client,
     build_media_fetcher,
     build_media_judge_llm_client,
@@ -99,6 +101,7 @@ from tests.fakes import (
     InMemoryJobHousekeeping,
     InMemoryJobStore,
     ManualTime,
+    fresh_metrics,
     fresh_observability,
     fresh_probe,
     generation_request,
@@ -106,6 +109,7 @@ from tests.fakes import (
     scope,
 )
 from tests.test_capabilities_wiring import deployment_settings, skip_connection_check
+from tests.test_config import settings_from_environment
 
 pytestmark = pytest.mark.anyio
 
@@ -568,3 +572,32 @@ async def test_generator_is_offered_occlusion_with_or_without_a_vision_key(
 
 def test_the_vision_gate_is_built_in_one_place() -> None:
     assert calls_in_worker_settings("BoundedVisionClient") == 1
+
+
+async def test_document_parser_is_built_with_every_configured_parse_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = settings_from_environment(
+        monkeypatch,
+        DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS="400",
+        DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY="1",
+        DECKLY_LIMIT_DOCUMENT_PARSE_KILL_BYTES="150000000",
+        DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES="200000000",
+        DECKLY_LIMIT_DOCUMENT_PARSE_DEADLINE_SECONDS="1",
+    )
+    metrics = fresh_metrics()
+
+    parser = build_document_parser(settings, metrics)
+
+    assert isinstance(parser.pdf, SubprocessPdfReader)
+    assert parser.pdf.invocation == PdfExtractorInvocation(
+        max_characters=settings.limits.document_max_source_characters,
+        deadline_seconds=1,
+        kill_bytes=150_000_000,
+        limit_bytes=200_000_000,
+    )
+    assert metrics.registry.get_sample_value("deckly_gate_limit", {"gate": "document_parse"}) == 1
+    async with parser.pdf.gate.slot():
+        assert parser.pdf.gate.gate.locked()
+        in_flight = metrics.registry.get_sample_value("deckly_gate_in_flight", {"gate": "document_parse"})
+        assert in_flight == 1
