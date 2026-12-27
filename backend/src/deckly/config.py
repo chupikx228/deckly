@@ -29,7 +29,6 @@ from deckly.domain.chat import (
 )
 from deckly.domain.generation import MAX_CARD_COUNT
 from deckly.infrastructure.documents.archive import MAX_TOTAL_PART_BYTES
-from deckly.infrastructure.documents.pdf import MAX_DECODED_CONTENT_BYTES, MAX_DECODED_STREAM_BYTES
 from deckly.infrastructure.media.licensing import MIN_IMAGE_SIDE
 from deckly.infrastructure.moderation.moderator import NOTES_PER_CONTENT_CHECK
 from deckly.infrastructure.observability.tracing import TraceExporter
@@ -74,9 +73,10 @@ DEFAULT_DOCUMENT_UPLOAD_MEMORY_BUDGET_BYTES = 1544 * MEBIBYTE
 DOCUMENT_UPLOAD_MEMORY_SAFETY_MARGIN = 2
 DEFAULT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES = 1280 * MEBIBYTE
 DOCUMENT_DOWNLOAD_PEAK_COPIES = 2
-DOCUMENT_PARSE_WORKING_SET_BYTES = max(
-    MAX_DECODED_CONTENT_BYTES + MAX_DECODED_STREAM_BYTES, MAX_TOTAL_PART_BYTES
-)
+DEFAULT_DOCUMENT_PARSE_MAX_CONCURRENCY = 2
+DEFAULT_DOCUMENT_PARSE_KILL_BYTES = 185 * MEBIBYTE
+DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES = 249 * MEBIBYTE
+MIN_DOCUMENT_PARSE_KILL_BYTES = 96 * MEBIBYTE
 DEFAULT_DOCUMENT_UPLOAD_READ_TIMEOUT_SECONDS = 120
 MAX_DOCUMENT_UPLOAD_READ_TIMEOUT_SECONDS = 900
 MAX_DOCUMENT_SOURCE_CHARACTERS = 200_000
@@ -465,6 +465,13 @@ class LimitSettings(BaseSettings):
         int, Field(ge=MIN_VISIBLE_CHARACTERS, le=MAX_DOCUMENT_SOURCE_CHARACTERS)
     ]
     document_parse_deadline_seconds: Annotated[int, Field(ge=1, le=MAX_DOCUMENT_PARSE_DEADLINE_SECONDS)]
+    document_parse_max_concurrency: Annotated[int, Field(ge=1, le=WORKER_MAX_JOBS)] = (
+        DEFAULT_DOCUMENT_PARSE_MAX_CONCURRENCY
+    )
+    document_parse_kill_bytes: Annotated[int, Field(ge=MIN_DOCUMENT_PARSE_KILL_BYTES)] = (
+        DEFAULT_DOCUMENT_PARSE_KILL_BYTES
+    )
+    document_parse_limit_bytes: PositiveInt = DEFAULT_DOCUMENT_PARSE_LIMIT_BYTES
     recording_max_bytes: Annotated[int, Field(ge=1, le=MAX_RECORDING_BYTES)] = DEFAULT_RECORDING_MAX_BYTES
     recording_max_duration_seconds: Annotated[int, Field(ge=1, le=MAX_RECORDING_DURATION_SECONDS)] = (
         DEFAULT_RECORDING_MAX_DURATION_SECONDS
@@ -513,8 +520,26 @@ class LimitSettings(BaseSettings):
     def document_worker_job_peak_bytes(self) -> int:
         return max(
             DOCUMENT_DOWNLOAD_PEAK_COPIES * self.document_max_bytes,
-            self.document_max_bytes + DOCUMENT_PARSE_WORKING_SET_BYTES,
+            self.document_max_bytes + MAX_TOTAL_PART_BYTES,
         )
+
+    @property
+    def document_worker_parse_peak_bytes(self) -> int:
+        return max(
+            DOCUMENT_DOWNLOAD_PEAK_COPIES * self.document_max_bytes,
+            self.document_max_bytes + self.document_parse_limit_bytes,
+        )
+
+    @property
+    def document_parse_gate_worst_case_wait_seconds(self) -> int:
+        parses_ahead = (WORKER_MAX_JOBS - 1) // self.document_parse_max_concurrency
+        return parses_ahead * self.document_parse_deadline_seconds
+
+    def worker_worst_case_bytes(self, other_job_peak_bytes: int = 0) -> int:
+        parsing = self.document_parse_max_concurrency
+        return parsing * max(self.document_worker_parse_peak_bytes, other_job_peak_bytes) + (
+            WORKER_MAX_JOBS - parsing
+        ) * max(self.document_worker_job_peak_bytes, other_job_peak_bytes)
 
     @property
     def upload_worst_case_bytes(self) -> int:
@@ -602,18 +627,34 @@ class LimitSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def require_the_parse_watchdog_to_act_before_the_hard_limit(self) -> Self:
+        if self.document_parse_kill_bytes >= self.document_parse_limit_bytes:
+            message = (
+                "DECKLY_LIMIT_DOCUMENT_PARSE_KILL_BYTES "
+                f"({self.document_parse_kill_bytes}) must be below DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES "
+                f"({self.document_parse_limit_bytes}), so the watchdog ends a PDF parse before the hard "
+                "limit makes it fail unpredictably"
+            )
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
     def require_concurrent_document_jobs_to_fit_the_worker_memory_budget(self) -> Self:
-        worst_case_bytes = WORKER_MAX_JOBS * self.document_worker_job_peak_bytes
+        worst_case_bytes = self.worker_worst_case_bytes()
         if worst_case_bytes > self.document_worker_memory_budget_bytes:
             message = (
-                f"the worker job concurrency ({WORKER_MAX_JOBS}) times the peak memory of one "
-                f"document-sourced job ({self.document_worker_job_peak_bytes} bytes, the larger of "
-                f"{DOCUMENT_DOWNLOAD_PEAK_COPIES} copies of the document size limit "
-                f"({self.document_max_bytes} bytes) while it downloads and the size limit plus "
-                f"{DOCUMENT_PARSE_WORKING_SET_BYTES} bytes of parser working set while it parses) is "
+                f"the peak memory of {self.document_parse_max_concurrency} jobs parsing a PDF "
+                f"({self.document_worker_parse_peak_bytes} bytes each: the document size limit, "
+                f"{self.document_max_bytes} bytes, plus the enforced ceiling of the parsing process, "
+                f"{self.document_parse_limit_bytes} bytes) and of the "
+                f"{WORKER_MAX_JOBS - self.document_parse_max_concurrency} other jobs a worker runs "
+                f"({self.document_worker_job_peak_bytes} bytes each: the larger of "
+                f"{DOCUMENT_DOWNLOAD_PEAK_COPIES} copies of the size limit while it downloads and the size "
+                f"limit plus {MAX_TOTAL_PART_BYTES} bytes of presentation parts) is "
                 f"{worst_case_bytes} bytes, which exceeds the worker memory budget "
                 f"({self.document_worker_memory_budget_bytes} bytes); lower "
-                "DECKLY_LIMIT_DOCUMENT_MAX_BYTES, or raise "
+                "DECKLY_LIMIT_DOCUMENT_MAX_BYTES, DECKLY_LIMIT_DOCUMENT_PARSE_MAX_CONCURRENCY or "
+                "DECKLY_LIMIT_DOCUMENT_PARSE_LIMIT_BYTES, or raise "
                 "DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES; the check assumes a single worker "
                 "process, so divide the budget by the number of workers sharing one container"
             )
@@ -818,10 +859,14 @@ class Settings:
     @property
     def generation_job_timeout_floor_seconds(self) -> int:
         topic = self.topic_deadlines_seconds + self.providers.moderation_gate_worst_case_wait_seconds
-        document = (
-            self.document_deadlines_seconds + self.providers.document_moderation_gate_worst_case_wait_seconds
+        return max(topic, self.document_deadlines_seconds + self.document_gate_waits_seconds) + 1
+
+    @property
+    def document_gate_waits_seconds(self) -> int:
+        return (
+            self.limits.document_parse_gate_worst_case_wait_seconds
+            + self.providers.document_moderation_gate_worst_case_wait_seconds
         )
-        return max(topic, document) + 1
 
     @property
     def transcription_job_timeout_floor_seconds(self) -> int:
@@ -943,16 +988,16 @@ class Settings:
                 "of its other deadlines; set " + "; ".join(settings_to_raise)
             )
             raise ValueError(message)
-        job_peak = max(self.limits.document_worker_job_peak_bytes, self.occlusion_job_peak_bytes)
-        worst_case_bytes = WORKER_MAX_JOBS * job_peak
+        worst_case_bytes = self.limits.worker_worst_case_bytes(self.occlusion_job_peak_bytes)
         if worst_case_bytes > self.limits.document_worker_memory_budget_bytes:
             message = (
-                f"the worker job concurrency ({WORKER_MAX_JOBS}) times the larger of a document-sourced "
-                f"job's peak ({self.limits.document_worker_job_peak_bytes} bytes) and the image-occlusion "
-                "peak "
+                f"the {WORKER_MAX_JOBS} jobs a worker runs, each at the larger of a document-sourced job's "
+                f"peak ({self.limits.document_worker_job_peak_bytes} bytes, or "
+                f"{self.limits.document_worker_parse_peak_bytes} bytes for the "
+                f"{self.limits.document_parse_max_concurrency} parsing a PDF) and the image-occlusion peak "
                 f"({self.limits.occlusion_drafts_per_job} drafts times "
                 f"{self.providers.vision_image_max_bytes} bytes times {VISION_IMAGE_PEAK_COPIES} copies, "
-                f"{self.occlusion_job_peak_bytes} bytes) is {worst_case_bytes} bytes, which exceeds the "
+                f"{self.occlusion_job_peak_bytes} bytes), need {worst_case_bytes} bytes, which exceeds the "
                 f"worker memory budget ({self.limits.document_worker_memory_budget_bytes} bytes); lower "
                 "DECKLY_LIMIT_OCCLUSION_DRAFTS_PER_JOB or DECKLY_PROVIDER_VISION_IMAGE_MAX_BYTES, or raise "
                 "DECKLY_LIMIT_DOCUMENT_WORKER_MEMORY_BUDGET_BYTES"
@@ -1018,32 +1063,39 @@ class Settings:
         job_timeout = self.limits.generation_job_timeout_seconds
         topic_deadlines = self.topic_deadlines_seconds
         document_deadlines = self.document_deadlines_seconds
+        remedy = (
+            "; set DECKLY_LIMIT_GENERATION_JOB_TIMEOUT_SECONDS to at least "
+            f"{self.generation_job_timeout_floor_seconds}s (it is {job_timeout}s)"
+        )
         if topic_deadlines >= job_timeout:
             message = (
                 "the search, model, media, media judge and moderation deadlines together must leave room "
-                "within the generation job timeout"
+                f"within the generation job timeout{remedy}"
             )
             raise ValueError(message)
         if document_deadlines >= job_timeout:
             message = (
                 "the document download, document parse and document screening deadlines plus the model, "
                 "media, media judge and moderation deadlines together must leave room within the generation "
-                "job timeout"
+                f"job timeout{remedy}"
             )
             raise ValueError(message)
         gate_wait = self.providers.moderation_gate_worst_case_wait_seconds
         if topic_deadlines + gate_wait >= job_timeout:
             message = (
                 f"the provider deadlines ({topic_deadlines}s) plus the worst-case wait for a moderation "
-                f"concurrency slot ({gate_wait}s) must leave room within the generation job timeout"
+                f"concurrency slot ({gate_wait}s) must leave room within the generation job timeout{remedy}"
             )
             raise ValueError(message)
         document_gate_wait = self.providers.document_moderation_gate_worst_case_wait_seconds
-        if document_deadlines + document_gate_wait >= job_timeout:
+        parse_gate_wait = self.limits.document_parse_gate_worst_case_wait_seconds
+        if document_deadlines + self.document_gate_waits_seconds >= job_timeout:
             message = (
                 f"the deadlines of a document-sourced job ({document_deadlines}s) plus the worst-case wait "
                 f"for a moderation concurrency slot at each of its {DOCUMENT_GATED_STAGES_PER_JOB} gated "
-                f"stages ({document_gate_wait}s) must leave room within the generation job timeout"
+                f"stages ({document_gate_wait}s) and for one of the "
+                f"{self.limits.document_parse_max_concurrency} PDF parsing slots ({parse_gate_wait}s) must "
+                f"leave room within the generation job timeout{remedy}"
             )
             raise ValueError(message)
 

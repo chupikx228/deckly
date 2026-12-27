@@ -8,7 +8,7 @@ from deckly.domain.exceptions import TopicRejectedError
 from deckly.domain.generation import DocumentGenerationFingerprint, GenerationRequest
 from deckly.domain.job import STAGE_ORDER, Cancelled, Failed, FailureCode, JobStage, JobStatus, Succeeded
 from deckly.domain.source import WebSource
-from deckly.infrastructure.documents.parser import DocumentTextParser
+from tests.documents import in_process_parser
 from tests.fakes import (
     ADDRESS,
     ARTICLE_CONTENT,
@@ -112,7 +112,7 @@ async def test_article_job_hands_the_generator_its_stored_text_cited_to_the_page
 ):
     harness = harness_with_article()
     harness.documents.keep(UPLOADED_ARTICLE, PAGE_TEXT.encode())
-    parser = DocumentTextParser(max_characters=10_000, deadline_seconds=5)
+    parser = in_process_parser(max_characters=10_000, deadline_seconds=5)
     run = replace(harness.run, documents=replace(harness.run.documents, parser=parser))
     job_id = await queued(harness)
 

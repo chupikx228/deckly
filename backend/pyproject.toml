@@ -215,6 +215,18 @@ source_modules = ["deckly"]
 forbidden_modules = ["trafilatura", "lxml", "lxml_html_clean", "justext", "htmldate", "courlan"]
 ignore_imports = ["deckly.infrastructure.article_url.extractor -> trafilatura"]
 
+[[tool.importlinter.contracts]]
+name = "Only the PDF extractor, in its own process, parses untrusted PDFs"
+type = "forbidden"
+source_modules = [
+    "deckly.main",
+    "deckly.worker",
+    "deckly.config",
+    "deckly.infrastructure.documents.parser",
+    "deckly.infrastructure.documents.pdf_process",
+]
+forbidden_modules = ["pypdf"]
+
 [tool.vulture]
 paths = ["src"]
 min_confidence = 60

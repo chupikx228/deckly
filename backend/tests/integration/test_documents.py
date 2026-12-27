@@ -37,6 +37,7 @@ from deckly.domain.source import CitationUnit, DocumentSource
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
 from deckly.infrastructure.documents.parser import DocumentTextParser
+from deckly.infrastructure.documents.pdf_process import SubprocessPdfReader
 from deckly.infrastructure.documents.store import (
     DocumentStatus,
     PostgresDocumentHousekeeping,
@@ -71,7 +72,7 @@ from deckly.worker.settings import (
     transcription_startup,
 )
 from tests.document_files import TOPIC_TEXT, text_pdf
-from tests.documents import InMemoryDocumentStorage, pdf_bytes, pptx_bytes
+from tests.documents import InMemoryDocumentStorage, in_process_parser, pdf_bytes, pptx_bytes
 from tests.fakes import (
     FakeLlmClient,
     InMemoryResultCache,
@@ -442,7 +443,7 @@ async def test_stored_document_reads_back_byte_for_byte_and_parses_into_cited_ma
     await probe.put(lecture.storage_key, text_pdf(TOPIC_TEXT), lecture.document_format)
 
     content = await probe.get(lecture.storage_key, lecture.size_bytes)
-    material = await DocumentTextParser(max_characters=4000, deadline_seconds=30).parse(lecture, content)
+    material = await in_process_parser(max_characters=4000, deadline_seconds=30).parse(lecture, content)
 
     assert content == text_pdf(TOPIC_TEXT)
     assert [entry.source for entry in material] == [
@@ -841,6 +842,7 @@ async def test_worker_wires_document_generation_with_the_configured_limits(setti
     assert isinstance(parser, DocumentTextParser)
     assert parser.max_characters == settings.limits.document_max_source_characters
     assert parser.deadline_seconds == settings.limits.document_parse_deadline_seconds
+    assert isinstance(parser.pdf, SubprocessPdfReader)
 
 
 async def test_document_generation_runs_the_real_pipeline_and_polls_like_a_topic_job(

@@ -1,11 +1,8 @@
 import asyncio
 import logging
 import time
-from collections import Counter
 from collections.abc import Callable, Generator, Mapping
-from contextlib import closing
 from dataclasses import dataclass
-from enum import StrEnum
 from types import MappingProxyType
 
 from deckly.application.exceptions import DocumentHasNoTextError, UnreadableDocumentError
@@ -13,17 +10,14 @@ from deckly.application.ports import SourceMaterial
 from deckly.application.progress import ProgressReport, no_progress
 from deckly.domain.document import Document, DocumentFormat
 from deckly.domain.source import CitationUnit, DocumentSource, Source, WebSource
-from deckly.domain.text import is_blank, visible_length
+from deckly.domain.text import visible_length
 from deckly.infrastructure.documents.extraction import ExtractedUnit, ExtractionDeadline, MonotonicClock
-from deckly.infrastructure.documents.pdf import pdf_pages
+from deckly.infrastructure.documents.pdf_process import PdfReader
 from deckly.infrastructure.documents.plain_text import plain_text
 from deckly.infrastructure.documents.pptx import pptx_slides
-from deckly.infrastructure.search.cleaning import clean_text, clean_title, garbage_share
-from deckly.infrastructure.search.parser import (
-    MAX_GARBAGE_SHARE,
-    MIN_VISIBLE_CHARACTERS,
-    RAW_WINDOW_MULTIPLIER,
-)
+from deckly.infrastructure.documents.units import UnitsRead, read_units
+from deckly.infrastructure.search.cleaning import clean_title
+from deckly.infrastructure.search.parser import MIN_VISIBLE_CHARACTERS
 
 logger = logging.getLogger(__name__)
 
@@ -46,86 +40,62 @@ def page_citation(document: Document, title: str, number: int) -> Source:
     return WebSource(title=title, url=document.source_url, retrieved_at=document.uploaded_at)
 
 
-@dataclass(frozen=True, slots=True)
-class FormatReader:
-    extract: UnitExtractor
-    cite: Citation
-
-
-FORMAT_READERS: Mapping[DocumentFormat, FormatReader] = MappingProxyType(
+CITATIONS: Mapping[DocumentFormat, Citation] = MappingProxyType(
     {
-        DocumentFormat.PDF: FormatReader(extract=pdf_pages, cite=unit_citation(CitationUnit.PAGE)),
-        DocumentFormat.PPTX: FormatReader(extract=pptx_slides, cite=unit_citation(CitationUnit.SLIDE)),
-        DocumentFormat.TEXT: FormatReader(extract=plain_text, cite=page_citation),
+        DocumentFormat.PDF: unit_citation(CitationUnit.PAGE),
+        DocumentFormat.PPTX: unit_citation(CitationUnit.SLIDE),
+        DocumentFormat.TEXT: page_citation,
     }
 )
-
-
-def usable_text(window: str, limit: int) -> str:
-    if garbage_share(window) > MAX_GARBAGE_SHARE:
-        return ""
-    text = clean_text(window, limit)
-    return "" if is_blank(text) else text
-
-
-class UnitOutcome(StrEnum):
-    KEPT = "kept"
-    BLANK = "blank"
-    GARBLED = "garbled"
+IN_PROCESS_EXTRACTORS: Mapping[DocumentFormat, UnitExtractor] = MappingProxyType(
+    {DocumentFormat.PPTX: pptx_slides, DocumentFormat.TEXT: plain_text}
+)
 
 
 @dataclass(frozen=True, slots=True)
 class DocumentTextParser:
     max_characters: int
     deadline_seconds: float
+    pdf: PdfReader
     clock: MonotonicClock = time.monotonic
 
     async def parse(
         self, document: Document, content: bytes, report: ProgressReport = no_progress
     ) -> tuple[SourceMaterial, ...]:
         del report
-        return await asyncio.to_thread(self._parse, document, content)
-
-    def _parse(self, document: Document, content: bytes) -> tuple[SourceMaterial, ...]:
-        reader = FORMAT_READERS.get(document.document_format)
-        if reader is None:
+        cite = CITATIONS.get(document.document_format)
+        if cite is None:
             message = f"documents of type {document.document_format} have no text reader"
             raise UnreadableDocumentError(message)
+        extract = IN_PROCESS_EXTRACTORS.get(document.document_format)
+        if extract is None:
+            read = await self.pdf.read(document.document_id, content)
+        else:
+            read = await asyncio.to_thread(self._read, extract, content)
+        return await asyncio.to_thread(self._material, document, read, cite)
+
+    def _read(self, extract: UnitExtractor, content: bytes) -> UnitsRead:
         deadline = ExtractionDeadline.after(self.deadline_seconds, self.clock)
+        return read_units(extract(content, deadline), self.max_characters)
+
+    def _material(self, document: Document, read: UnitsRead, cite: Citation) -> tuple[SourceMaterial, ...]:
         title = clean_title(document.filename)
-        outcomes: Counter[UnitOutcome] = Counter()
-        material: list[SourceMaterial] = []
-        remaining = self.max_characters
-        with closing(reader.extract(content, deadline)) as units:
-            for extracted in units:
-                window = extracted.text[: remaining * RAW_WINDOW_MULTIPLIER]
-                text = usable_text(window, remaining)
-                outcome = UnitOutcome.KEPT if text else self._rejection(window)
-                outcomes[outcome] += 1
-                if text:
-                    source = reader.cite(document, title, extracted.number)
-                    material.append(SourceMaterial(source=source, text=text))
-                    remaining -= len(text)
-                if remaining < MIN_VISIBLE_CHARACTERS:
-                    break
-        visible = sum(visible_length(entry.text) for entry in material)
+        visible = sum(visible_length(unit.text) for unit in read.kept)
         logger.log(
             logging.INFO if visible >= MIN_VISIBLE_CHARACTERS else logging.WARNING,
             "document_parsed",
             extra={
                 "document_id": str(document.document_id),
                 "content_type": document.document_format,
-                "units": sum(outcomes.values()),
-                "unit_outcomes": dict(outcomes),
-                "characters": self.max_characters - remaining,
-                "budget_exhausted": remaining < MIN_VISIBLE_CHARACTERS,
+                "units": read.outcomes.total(),
+                "unit_outcomes": dict(read.outcomes),
+                "characters": read.characters,
+                "budget_exhausted": self.max_characters - read.characters < MIN_VISIBLE_CHARACTERS,
             },
         )
         if visible < MIN_VISIBLE_CHARACTERS:
             message = f"the document has {visible} visible characters of extractable text"
             raise DocumentHasNoTextError(message)
-        return tuple(material)
-
-    @staticmethod
-    def _rejection(raw: str) -> UnitOutcome:
-        return UnitOutcome.GARBLED if garbage_share(raw) > MAX_GARBAGE_SHARE else UnitOutcome.BLANK
+        return tuple(
+            SourceMaterial(source=cite(document, title, unit.number), text=unit.text) for unit in read.kept
+        )

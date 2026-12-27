@@ -38,6 +38,7 @@ from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS, 
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.database import create_engine, create_session_factory, verify_connection
 from deckly.infrastructure.documents.parser import DocumentTextParser
+from deckly.infrastructure.documents.pdf_process import PdfExtractorInvocation, SubprocessPdfReader
 from deckly.infrastructure.documents.store import (
     BoundedDocumentStore,
     PostgresDocumentHousekeeping,
@@ -57,7 +58,12 @@ from deckly.infrastructure.media.fetcher import CommonsMediaFetcher, MediaLimits
 from deckly.infrastructure.media.thumbnail import CommonsThumbnailClient, ThumbnailEndpoint
 from deckly.infrastructure.moderation.image_judge import LlmCandidateJudge
 from deckly.infrastructure.moderation.moderator import LlmContentModerator, LlmMaterialModerator
-from deckly.infrastructure.observability.metrics import MODERATION_GATE, VISION_GATE, Metrics
+from deckly.infrastructure.observability.metrics import (
+    DOCUMENT_PARSE_GATE,
+    MODERATION_GATE,
+    VISION_GATE,
+    Metrics,
+)
 from deckly.infrastructure.observability.runtime import Observability
 from deckly.infrastructure.observability.tracing import continued_trace, trace_carrier_from
 from deckly.infrastructure.queue import GENERATION_TASK, create_bounded_pool, create_redis_settings
@@ -544,10 +550,25 @@ async def run_housekeeping(ctx: WorkerContext) -> None:
             logger.exception("housekeeping_step_failed", extra={"step": name})
 
 
-def build_document_parser(settings: Settings) -> DocumentTextParser:
+def build_document_parser(settings: Settings, metrics: Metrics) -> DocumentTextParser:
+    limits = settings.limits
+    invocation = PdfExtractorInvocation(
+        max_characters=limits.document_max_source_characters,
+        deadline_seconds=limits.document_parse_deadline_seconds,
+        kill_bytes=limits.document_parse_kill_bytes,
+        limit_bytes=limits.document_parse_limit_bytes,
+    )
+    metrics.gate_limit.labels(gate=DOCUMENT_PARSE_GATE).set(limits.document_parse_max_concurrency)
+    gate = MeteredGate(
+        gate=asyncio.Semaphore(limits.document_parse_max_concurrency),
+        name=DOCUMENT_PARSE_GATE,
+        metrics=metrics,
+        clock=time.monotonic,
+    )
     return DocumentTextParser(
-        max_characters=settings.limits.document_max_source_characters,
-        deadline_seconds=settings.limits.document_parse_deadline_seconds,
+        max_characters=limits.document_max_source_characters,
+        deadline_seconds=limits.document_parse_deadline_seconds,
+        pdf=SubprocessPdfReader(invocation=invocation, gate=gate, metrics=metrics),
     )
 
 
@@ -586,8 +607,9 @@ def build_recording_transcriber(
 
 async def startup(ctx: WorkerContext) -> None:
     settings = from_context(ctx, SETTINGS_KEY, Settings)
+    observability = from_context(ctx, OBSERVABILITY_KEY, Observability)
     cache_redis = open_cache_redis(ctx, settings)
-    await wire_generation(ctx, build_document_parser(settings), cache_redis)
+    await wire_generation(ctx, build_document_parser(settings, observability.metrics), cache_redis)
 
 
 async def transcription_startup(ctx: WorkerContext) -> None:

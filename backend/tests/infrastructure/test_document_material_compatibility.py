@@ -9,13 +9,12 @@ from deckly.domain.notes.note_type import NoteType
 from deckly.domain.source import CitationUnit, DocumentSource, WebSource
 from deckly.infrastructure.card_generator.generator import LlmCardGenerator
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
-from deckly.infrastructure.documents.parser import DocumentTextParser
 from deckly.infrastructure.llm.client import LlmPrompt
 from deckly.infrastructure.moderation.moderator import LlmContentModerator
 from deckly.infrastructure.moderation.prompt import build_screening_prompt
 from deckly.transport.results import GenerationResultBody
 from tests.document_files import TOPIC_TEXT, text_pdf
-from tests.documents import document
+from tests.documents import document, in_process_parser
 from tests.domain.builders import DOCUMENT_SOURCE, FULL_RESULT, JOB_ID
 from tests.fakes import FakeLlmClient, generation_request, model_reply, sequential_job_ids
 from tests.transport.openapi import spec_errors
@@ -32,7 +31,7 @@ def content_prompt(result: GenerationResult) -> LlmPrompt:
 
 
 async def lecture_material() -> tuple[SourceMaterial, ...]:
-    parser = DocumentTextParser(max_characters=4000, deadline_seconds=30)
+    parser = in_process_parser(max_characters=4000, deadline_seconds=30)
     return await parser.parse(LECTURE, text_pdf(TOPIC_TEXT, None, SECOND_TEXT))
 
 
@@ -97,7 +96,7 @@ FETCHED_PAGE = replace(
 
 
 async def test_card_generator_cites_a_fetched_page_as_the_web_source_it_was_read_from() -> None:
-    parser = DocumentTextParser(max_characters=4000, deadline_seconds=30)
+    parser = in_process_parser(max_characters=4000, deadline_seconds=30)
     material = await parser.parse(FETCHED_PAGE, f"{TOPIC_TEXT}\n{SECOND_TEXT}".encode())
     llm = FakeLlmClient(model_reply({"deck": DECK, "notes": [note_citing("Triangle?", [1])]}))
     ids = sequential_job_ids()

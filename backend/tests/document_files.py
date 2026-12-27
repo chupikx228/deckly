@@ -436,3 +436,77 @@ def sparse_text(size: int, seed: int) -> str:
         state = (state * LCG_MULTIPLIER + LCG_INCREMENT) % LCG_MODULUS
         block[index] = ord("a") + state % ALPHABET_SIZE
     return block.decode("ascii")
+
+
+NESTED_ARRAY_ELEMENTS = 90_000
+NESTED_ARRAYS = 88
+FIRST_COMPRESSED_PAGE = 100
+FIRST_OBJECT_STREAM = 200
+CROSS_REFERENCE_STREAM = 300
+
+
+def nested_arrays(element: bytes, arrays: int = NESTED_ARRAYS) -> bytes:
+    return b"[" + (b"[" + element * NESTED_ARRAY_ELEMENTS + b"]") * arrays + b"]"
+
+
+def ascii85_run_length_pdf(zero_groups: int = 3_900_000) -> bytes:
+    zeros = filtered_stream(b"z" * zero_groups + b"~>", "ASCII85Decode", "RunLengthDecode")
+    return streams_pdf(zeros, topic_stream())
+
+
+def nested_arrays_pdf() -> bytes:
+    return assemble_pdf(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+                b"/Resources << /Font << /F1 3 0 R >> >> /Zz %s >>" % nested_arrays(b"1 ")
+            ),
+            topic_stream(),
+        ]
+    )
+
+
+def busy_operators_pdf(operators: int) -> bytes:
+    return streams_pdf(topic_stream(), stream_object(zlib.compress(b"q\n" * operators, 9), flate=True))
+
+
+def object_stream(number: int, body: bytes) -> bytes:
+    header = b"%d 0 " % number
+    packed = zlib.compress(header + body, 9)
+    return (
+        b"<< /Type /ObjStm /N 1 /First %d /Length %d /Filter /FlateDecode >>\nstream\n"
+        % (len(header), len(packed))
+        + packed
+        + b"\nendstream"
+    )
+
+
+def compressed_nested_arrays_pdf(pages: int) -> bytes:
+    kids = b" ".join(b"%d 0 R" % (FIRST_COMPRESSED_PAGE + index) for index in range(pages))
+    page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Zz %s >>" % nested_arrays(b"[]")
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, pages),
+    }
+    for index in range(pages):
+        objects[FIRST_OBJECT_STREAM + index] = object_stream(FIRST_COMPRESSED_PAGE + index, page)
+    output = bytearray(b"%PDF-1.7\n")
+    rows = {number: struct.pack(">BIH", 0, 0, 0) for number in range(CROSS_REFERENCE_STREAM + 1)}
+    for number, body in objects.items():
+        rows[number] = struct.pack(">BIH", 1, len(output), 0)
+        output += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    for index in range(pages):
+        rows[FIRST_COMPRESSED_PAGE + index] = struct.pack(">BIH", 2, FIRST_OBJECT_STREAM + index, 0)
+    start = len(output)
+    rows[CROSS_REFERENCE_STREAM] = struct.pack(">BIH", 1, start, 0)
+    table = zlib.compress(b"".join(rows.values()))
+    return bytes(output) + (
+        b"%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R "
+        b"/Filter /FlateDecode /Length %d >>\nstream\n"
+        % (CROSS_REFERENCE_STREAM, len(rows), len(table))
+        + table
+        + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % start
+    )

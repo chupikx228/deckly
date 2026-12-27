@@ -11,6 +11,7 @@ RECORDING_UPLOAD_GATE = "recording_upload"
 RECORDING_URL_GATE = "recording_url"
 ARTICLE_URL_GATE = "article_url"
 VISION_GATE = "vision"
+DOCUMENT_PARSE_GATE = "document_parse"
 REAL_TIME_FACTOR_BUCKETS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5)
 PROVIDER_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 90.0, 180.0)
 
@@ -72,6 +73,7 @@ class Metrics:
     transcription_real_time_factor: Histogram
     recording_decode_truncations: Counter
     occlusion_drafts: Counter
+    pdf_parses: Counter
 
 
 def create_metrics() -> Metrics:
@@ -229,6 +231,12 @@ def create_metrics() -> Metrics:
             "Image-occlusion drafts the media stage finished, by outcome: attached, rejected for a reason, "
             "or failed for a cause.",
             ["outcome"],
+            registry=registry,
+        ),
+        pdf_parses=Counter(
+            "deckly_pdf_parses",
+            "PDF parses that ran to an answer or were stopped, by reason: ok, or why the PDF was refused.",
+            ["reason"],
             registry=registry,
         ),
     )

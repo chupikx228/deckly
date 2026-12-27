@@ -421,6 +421,10 @@ any similar endpoint later:
 - **Parse untrusted bytes away from the event loop.** HTML is extracted by trafilatura in its own
   process (`infrastructure/article_url/extractor.py`, the only module allowed to import it), so a
   hostile page can neither stall the API's event loop nor crash it, and it is killed at a deadline.
+  Uploaded PDFs are parsed the same way in the worker (`infrastructure/documents/pdf_extractor.py`),
+  with a memory ceiling on top: a watchdog and, on Linux, an address-space limit.
+- **Bound memory where it is spent, and budget the bound.** A startup memory check may only use a figure
+  that something enforces. A library's own limits are not that figure unless they cap the total.
 - **A subprocess is isolated like ffmpeg in DEC-84:** an argument list, never a shell; no user
   configuration, plugins, cache or cookies; an empty `PATH`; a fresh working directory and `HOME`;
   its own process group, killed as a whole on the deadline or on cancellation.

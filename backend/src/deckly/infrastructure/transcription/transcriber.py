@@ -18,7 +18,7 @@ from deckly.domain.document import Document, is_recording
 from deckly.domain.source import TranscriptSource
 from deckly.domain.text import visible_length
 from deckly.infrastructure.documents.extraction import MonotonicClock
-from deckly.infrastructure.documents.parser import usable_text
+from deckly.infrastructure.documents.units import usable_text
 from deckly.infrastructure.observability.metrics import Metrics
 from deckly.infrastructure.search.cleaning import clean_title
 from deckly.infrastructure.search.parser import MIN_VISIBLE_CHARACTERS, RAW_WINDOW_MULTIPLIER

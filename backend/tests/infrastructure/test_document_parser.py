@@ -17,7 +17,6 @@ from deckly.domain.source import CitationUnit, DocumentSource, WebSource
 from deckly.infrastructure.documents import pdf
 from deckly.infrastructure.documents.archive import MAX_ARCHIVE_ENTRIES, MAX_PART_BYTES
 from deckly.infrastructure.documents.extraction import MAX_EXTRACTED_UNITS
-from deckly.infrastructure.documents.parser import DocumentTextParser
 from deckly.infrastructure.search.cleaning import NEUTRAL_ANGLE
 from tests.document_files import (
     FIRST_SLIDE,
@@ -51,7 +50,7 @@ from tests.document_files import (
     zip_bomb_pptx,
     zipped,
 )
-from tests.documents import document
+from tests.documents import document, in_process_parser
 from tests.logs import captured_json_logs
 from tests.memory import peak_memory
 
@@ -77,7 +76,7 @@ PARSER_LOGGER = "deckly.infrastructure.documents.parser"
 async def parse(
     document: Document, content: bytes, *, max_characters: int = MAX_CHARACTERS
 ) -> tuple[SourceMaterial, ...]:
-    parser = DocumentTextParser(max_characters=max_characters, deadline_seconds=DEADLINE_SECONDS)
+    parser = in_process_parser(max_characters=max_characters, deadline_seconds=DEADLINE_SECONDS)
     return await parser.parse(document, content)
 
 
@@ -248,7 +247,7 @@ async def test_pdf_over_a_work_cap_is_unreadable_and_one_under_it_is_read(
 
 async def test_page_listing_one_stream_hundreds_of_times_decodes_it_once() -> None:
     blank = filtered_stream(zlib.compress(b" " * 15_000_000, 9), "FlateDecode", "ASCIIHexDecode")
-    parser = DocumentTextParser(
+    parser = in_process_parser(
         max_characters=MAX_CHARACTERS, deadline_seconds=REPEATED_STREAM_DEADLINE_SECONDS
     )
     started = time.monotonic()
@@ -261,7 +260,7 @@ async def test_page_listing_one_stream_hundreds_of_times_decodes_it_once() -> No
 
 async def test_deadline_is_checked_between_the_streams_of_one_page() -> None:
     ticks = itertools.count()
-    parser = DocumentTextParser(max_characters=MAX_CHARACTERS, deadline_seconds=50, clock=lambda: next(ticks))
+    parser = in_process_parser(max_characters=MAX_CHARACTERS, deadline_seconds=50, clock=lambda: next(ticks))
 
     with pytest.raises(UnreadableDocumentError, match="deadline"):
         await parser.parse(PDF_DOCUMENT, streams_pdf(stream_object(b"", flate=False), repeats=100))
@@ -311,7 +310,7 @@ async def test_pdf_at_the_page_tree_limit_is_still_read() -> None:
 
 async def test_extraction_that_overruns_its_deadline_is_unreadable() -> None:
     ticks = itertools.count(step=10)
-    parser = DocumentTextParser(max_characters=MAX_CHARACTERS, deadline_seconds=15, clock=lambda: next(ticks))
+    parser = in_process_parser(max_characters=MAX_CHARACTERS, deadline_seconds=15, clock=lambda: next(ticks))
 
     with pytest.raises(UnreadableDocumentError, match="deadline"):
         await parser.parse(PDF_DOCUMENT, text_pdf(TOPIC_TEXT, SECOND_TEXT, TOPIC_TEXT))
@@ -319,7 +318,7 @@ async def test_extraction_that_overruns_its_deadline_is_unreadable() -> None:
 
 async def test_one_page_replaying_a_heavy_form_is_stopped_by_the_deadline_mid_page() -> None:
     ticks = itertools.count()
-    parser = DocumentTextParser(
+    parser = in_process_parser(
         max_characters=MAX_CHARACTERS, deadline_seconds=1000, clock=lambda: next(ticks)
     )
 

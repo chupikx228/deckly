@@ -1,5 +1,6 @@
 import asyncio
 import io
+import time
 import zipfile
 from collections import Counter
 from collections.abc import AsyncIterator, Collection, Iterator
@@ -12,8 +13,12 @@ from deckly.application.documents import GetDocument, UploadDocument
 from deckly.application.exceptions import RateLimitedError, UpstreamUnavailableError
 from deckly.application.ports import DocumentUpload, ExpiredDocument, Requester
 from deckly.domain.document import Document, DocumentFormat
+from deckly.infrastructure.documents.extraction import ExtractionDeadline, MonotonicClock
+from deckly.infrastructure.documents.parser import DocumentTextParser
+from deckly.infrastructure.documents.pdf import pdf_pages
 from deckly.infrastructure.documents.sniffing import ContentDocumentInspector
 from deckly.infrastructure.documents.store import DocumentStatus
+from deckly.infrastructure.documents.units import UnitsRead, read_units
 from deckly.infrastructure.observability.metrics import DOCUMENT_UPLOAD_GATE, RECORDING_UPLOAD_GATE
 from deckly.infrastructure.recordings.sniffing import ContentRecordingInspector
 from deckly.infrastructure.storage.client import StorageEndpoint
@@ -45,6 +50,32 @@ STORAGE_ENDPOINT = StorageEndpoint(
     secret_access_key=FAKE_STORAGE_CREDENTIAL,
     timeout_seconds=5,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class InProcessPdfReader:
+    max_characters: int
+    deadline_seconds: float
+    clock: MonotonicClock = time.monotonic
+
+    async def read(self, document_id: UUID, content: bytes) -> UnitsRead:
+        del document_id
+        return await asyncio.to_thread(self._read, content)
+
+    def _read(self, content: bytes) -> UnitsRead:
+        deadline = ExtractionDeadline.after(self.deadline_seconds, self.clock)
+        return read_units(pdf_pages(content, deadline), self.max_characters)
+
+
+def in_process_parser(
+    max_characters: int, deadline_seconds: float, clock: MonotonicClock = time.monotonic
+) -> DocumentTextParser:
+    return DocumentTextParser(
+        max_characters=max_characters,
+        deadline_seconds=deadline_seconds,
+        pdf=InProcessPdfReader(max_characters, deadline_seconds, clock),
+        clock=clock,
+    )
 
 
 def pdf_bytes(
