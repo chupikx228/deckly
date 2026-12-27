@@ -24,8 +24,11 @@ class ExtractionDeadline:
     def after(cls, seconds: float, clock: MonotonicClock = time.monotonic) -> "ExtractionDeadline":
         return cls(expires_at=clock() + seconds, clock=clock)
 
+    def expired(self) -> bool:
+        return self.clock() > self.expires_at
+
     def check(self) -> None:
-        if self.clock() > self.expires_at:
+        if self.expired():
             message = "reading the document took longer than its extraction deadline"
             raise UnreadableDocumentError(message)
 

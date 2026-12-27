@@ -71,7 +71,7 @@ from deckly.worker.settings import (
     transcription_startup,
 )
 from tests.document_files import TOPIC_TEXT, text_pdf
-from tests.documents import InMemoryDocumentStorage, pdf_bytes, pptx_bytes
+from tests.documents import InMemoryDocumentStorage, in_process_parser, pdf_bytes, pptx_bytes
 from tests.fakes import (
     FakeLlmClient,
     InMemoryResultCache,
@@ -442,7 +442,7 @@ async def test_stored_document_reads_back_byte_for_byte_and_parses_into_cited_ma
     await probe.put(lecture.storage_key, text_pdf(TOPIC_TEXT), lecture.document_format)
 
     content = await probe.get(lecture.storage_key, lecture.size_bytes)
-    material = await DocumentTextParser(max_characters=4000, deadline_seconds=30).parse(lecture, content)
+    material = await in_process_parser(max_characters=4000, deadline_seconds=30).parse(lecture, content)
 
     assert content == text_pdf(TOPIC_TEXT)
     assert [entry.source for entry in material] == [

@@ -38,6 +38,7 @@ from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS, 
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.database import create_engine, create_session_factory, verify_connection
 from deckly.infrastructure.documents.parser import DocumentTextParser
+from deckly.infrastructure.documents.pdf_process import PdfExtractorInvocation, SubprocessPdfReader
 from deckly.infrastructure.documents.store import (
     BoundedDocumentStore,
     PostgresDocumentHousekeeping,
@@ -545,9 +546,14 @@ async def run_housekeeping(ctx: WorkerContext) -> None:
 
 
 def build_document_parser(settings: Settings) -> DocumentTextParser:
+    invocation = PdfExtractorInvocation(
+        max_characters=settings.limits.document_max_source_characters,
+        deadline_seconds=settings.limits.document_parse_deadline_seconds,
+    )
     return DocumentTextParser(
         max_characters=settings.limits.document_max_source_characters,
         deadline_seconds=settings.limits.document_parse_deadline_seconds,
+        pdf=SubprocessPdfReader(invocation),
     )
 
 
