@@ -1075,6 +1075,9 @@ other libraries:
 - `article_url_fetch_failed` and `recording_url_fetch_failed` carry `outcome`, the exception class in
   `error` and a `reason` from a fixed vocabulary (`ArticleReason`, `RecordingReason`), `unclassified`
   when nothing matches. They hold no URL, host, extractor text or yt-dlp text.
+- A fetch that overruns its whole deadline is one of these failures, counted as `outcome="timed_out"`
+  with `reason=fetch_timeout`, and one cancelled by the server (a shutdown, not a client disconnect) is
+  `outcome="cancelled"` with `reason=cancelled`; neither has an alert rule.
 
 What this costs: the wording of an error is gone, so a failure that shares its class, status and code
 with another can only be told apart by its frames, or by reproducing it.
@@ -2155,7 +2158,8 @@ including ones that also ship scripts, are extracted normally. A headless browse
 v1: it would put a JavaScript engine that executes arbitrary sites' code in the API container, its
 memory is measured in hundreds of MiB per page, and every network request it makes would need the
 same SSRF controls as the fetch itself. `deckly_article_url_fetches_total{outcome="no_text"}` shows
-how often users hit this.
+how often users hit this. As with recordings, a client that disconnects does not stop an article
+fetch.
 
 ### Extraction: trafilatura, precision mode, in its own process
 

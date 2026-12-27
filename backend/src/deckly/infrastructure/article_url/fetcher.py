@@ -122,6 +122,7 @@ class ArticleFetchOutcome(StrEnum):
     NO_TEXT = "no_text"
     EGRESS_REFUSED = "egress_refused"
     TIMED_OUT = "timed_out"
+    CANCELLED = "cancelled"
     FAILED = "failed"
 
 
@@ -153,7 +154,7 @@ def outcome_of(error: Exception) -> ArticleFetchOutcome:
     return ArticleFetchOutcome.FAILED
 
 
-def categorised[Failure: Exception](error: Failure, reason: ArticleReason) -> Failure:
+def categorised[Failure: BaseException](error: Failure, reason: ArticleReason) -> Failure:
     error.add_note(reason)
     return error
 
@@ -369,9 +370,13 @@ class HttpArticleFetcher:
             async with asyncio.timeout(self.limits.timeout_seconds):
                 upload = await self._fetch(article)
         except TimeoutError as error:
-            self._record(ArticleFetchOutcome.TIMED_OUT, host=article.host)
             message = f"fetching the page took longer than {self.limits.timeout_seconds} seconds"
-            raise upstream_failure(message) from error
+            failure = upstream_failure(message, ArticleReason.FETCH_TIMEOUT)
+            self._record(ArticleFetchOutcome.TIMED_OUT, failure)
+            raise failure from error
+        except asyncio.CancelledError as error:
+            self._record(ArticleFetchOutcome.CANCELLED, categorised(error, ArticleReason.CANCELLED))
+            raise
         except Exception as error:
             self._record(outcome_of(error), error)
             raise
@@ -468,12 +473,12 @@ class HttpArticleFetcher:
                 logger.info("article_url_truncated", extra={"limit": limit})
 
     def _record(
-        self, outcome: ArticleFetchOutcome, error: Exception | None = None, *, host: str | None = None
+        self, outcome: ArticleFetchOutcome, error: BaseException | None = None, *, host: str | None = None
     ) -> None:
         self.metrics.article_url_fetches.labels(outcome=outcome).inc()
         context = {"outcome": outcome}
         if error is None:
-            logger.info("article_url_fetched", extra=context if host is None else {**context, "host": host})
+            logger.info("article_url_fetched", extra={**context, "host": host})
             return
         reason = noted_reason(error, ArticleReason, ArticleReason.UNCLASSIFIED)
         logger.warning(

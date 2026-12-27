@@ -79,6 +79,8 @@ class RecordingReason(StrEnum):
     NO_DURATION = "no_duration"
     NO_AUDIO_STREAM = "no_audio_stream"
     UNREADABLE_OUTPUT = "unreadable_output"
+    FETCH_TIMEOUT = "fetch_timeout"
+    CANCELLED = "cancelled"
     UNCLASSIFIED = "unclassified"
 
 
@@ -117,6 +119,7 @@ class FetchOutcome(StrEnum):
     BLOCKED = "blocked"
     EGRESS_REFUSED = "egress_refused"
     TIMED_OUT = "timed_out"
+    CANCELLED = "cancelled"
     FAILED = "failed"
 
 
@@ -255,9 +258,14 @@ class YtDlpRecordingFetcher:
             async with asyncio.timeout(self.limits.timeout_seconds):
                 upload = await self._fetch(video)
         except TimeoutError as error:
-            self._record(FetchOutcome.TIMED_OUT)
             message = f"fetching the recording took longer than {self.limits.timeout_seconds} seconds"
-            raise upstream_failure(message) from error
+            failure = upstream_failure(message, RecordingReason.FETCH_TIMEOUT)
+            self._record(FetchOutcome.TIMED_OUT, failure)
+            raise failure from error
+        except asyncio.CancelledError as error:
+            error.add_note(RecordingReason.CANCELLED)
+            self._record(FetchOutcome.CANCELLED, error)
+            raise
         except Exception as error:
             self._record(outcome_of(error), error)
             raise
@@ -293,7 +301,7 @@ class YtDlpRecordingFetcher:
         check_run(completed, session, self.limits.max_bytes)
         return await asyncio.to_thread(read_download, workdir / DOWNLOADED_FILE, self.limits.max_bytes)
 
-    def _record(self, outcome: FetchOutcome, error: Exception | None = None) -> None:
+    def _record(self, outcome: FetchOutcome, error: BaseException | None = None) -> None:
         self.metrics.recording_url_fetches.labels(outcome=outcome).inc()
         context = {"outcome": outcome}
         if error is None:

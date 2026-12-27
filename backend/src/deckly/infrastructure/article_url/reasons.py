@@ -21,4 +21,6 @@ class ArticleReason(StrEnum):
     EXTRACTOR_OVERFLOW = "extractor_overflow"
     EXTRACTOR_EXIT = "extractor_exit"
     EXTRACTOR_OUTPUT = "extractor_output"
+    FETCH_TIMEOUT = "fetch_timeout"
+    CANCELLED = "cancelled"
     UNCLASSIFIED = "unclassified"
