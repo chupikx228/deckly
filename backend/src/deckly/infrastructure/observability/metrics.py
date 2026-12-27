@@ -31,6 +31,8 @@ class RateLimit(StrEnum):
     GENERATION_CLIENT = "generation_client"
     GENERATION_ADDRESS = "generation_address"
     NOTE_REGENERATION = "note_regeneration"
+    CHAT_TURN_CLIENT = "chat_turn_client"
+    CHAT_TURN_ADDRESS = "chat_turn_address"
     DOCUMENT_UPLOAD_CLIENT = "document_upload_client"
     DOCUMENT_UPLOAD_ADDRESS = "document_upload_address"
     RECORDING_URL_CLIENT = "recording_url_client"

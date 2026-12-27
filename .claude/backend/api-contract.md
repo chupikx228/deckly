@@ -265,7 +265,10 @@ client polls every 2 seconds by default and gives up after 5 minutes.
     {
       "clientId": "…",
       "noteType": "basic",
-      "fields": { "front": "What does a red triangle sign mean?", "back": "A warning sign" },
+      "fields": {
+        "front": "What does a red triangle sign mean?",
+        "back": "A warning sign"
+      },
       "media": [],
       "sources": [
         {
@@ -359,9 +362,6 @@ counts as a block.
 Answers one turn of a conversation about notes the user has already saved, so a deck can be revised
 by talking instead of being regenerated.
 
-> **Specified, not served yet.** The mock transport implements it; the backend follows in DEC-117.
-> Until then a server answers `404 ROUTE_NOT_FOUND`.
-
 The server stores nothing. The client sends the conversation and the notes in scope on every turn,
 and applies a revision to its own database.
 
@@ -377,7 +377,10 @@ and applies a revision to its own database.
     {
       "id": "…",
       "noteType": "basic",
-      "fields": { "front": "Which city is the capital of France?", "back": "Paris" }
+      "fields": {
+        "front": "Which city is the capital of France?",
+        "back": "Paris"
+      }
     }
   ],
   "editableNoteIds": ["…"]
@@ -397,6 +400,13 @@ and applies a revision to its own database.
   `editableNoteIds` must be one of them.
 - `fields` must have the keys and types of its `noteType` (see "Note field shapes"). Media, sources
   and tags are not sent.
+- **The user's hint is read-only.** `basic`, `basic_reversed`, `basic_type_in` and
+  `basic_optional_reversed` also accept an optional string `extra`, the hint the app keeps under such
+  a card. It is screened, counted in the lengths and shown to the model as context. A revised note
+  carries it back copied from the request, character for character, never from the model's output, and
+  only when it was sent. A request to change a hint is answered with a `message` or a `clarify` saying
+  that hints are edited in the card editor. The `extra` of a `cloze` note is an ordinary field and can
+  be revised.
 - An assistant turn is the `text` of an earlier `message` or `clarify` reply. A `revise` reply has no
   text and is left out of the conversation: the notes already show its result. Roles need not
   alternate. The server treats every turn, assistant turns included, as untrusted text.
@@ -447,7 +457,8 @@ limit is touched and before any provider is called.
 - **No new numbers.** A note that gains a number found neither in the sent notes nor in the user's
   own turns is refused.
 - `skippedNoteIds` lists the editable notes the model tried to change and the server refused, for any
-  of the reasons above or because the content check blocked them. It never overlaps `notes`.
+  of the reasons above or because the content check blocked them, and the ones it left for another
+  turn because the request covered more than ten. It never overlaps `notes`.
 - Both lists may be empty: nothing changed.
 
 **A revision is not re-verified against the note's sources.** The request does not carry them. The
@@ -480,20 +491,24 @@ fail closed.
 **Time budget.** The server answers within 19 seconds, with one attempt per step and no retry. The
 client gives this call 24 seconds instead of its usual 15 (`CHAT.TIMEOUT_MS`).
 
-| Step          | Timeout | Slowest measured |
-| ------------- | ------- | ---------------- |
-| Rate limit    | 0.5 s   | 0.02 s           |
-| Request check | 3.5 s   | 1.65 s           |
-| Model         | 11 s    | 5.42 s           |
-| Reply check   | 2.75 s  | 1.34 s           |
-| Overhead      | 0.5 s   | not measured     |
-| Total         | 18.25 s |                  |
+| Step          | Timeout | Typical median | Slowest measured | Over the timeout |
+| ------------- | ------- | -------------- | ---------------- | ---------------- |
+| Rate limit    | 0.5 s   | 0.4 ms         | 2.1 ms           | 0 of 300         |
+| Request check | 3.5 s   | 0.6–0.9 s      | 9.96 s           | 4 of 216         |
+| Model         | 11 s    | 1.2–1.5 s      | 6.71 s           | 0 of 216         |
+| Reply check   | 2.75 s  | 0.7–0.8 s      | 3.87 s           | 4 of 216         |
+| Overhead      | 0.5 s   | not measured   | not measured     |                  |
+| Total         | 18.25 s |                |                  |                  |
 
-The steps run one after another, each with about twice the slowest time measured. The provider steps
-were timed on deepseek-flash with thinking off and a prototype prompt, in one short session (December
-2026): 8 samples for each of six request shapes, from a one-line answer to ten revised notes in a
-request of 23,600 characters. The rate limit is the regeneration limiter's, against a local Redis.
-DEC-117 measures them again on the real implementation.
+The steps run one after another. They were timed through the real implementation on deepseek-flash
+with thinking off (December 2026): six rounds of 36 turns over 25 minutes, three at a time, across six
+request shapes from a one-line answer to ten revised notes in a request of about 23,000 characters,
+with every step allowed to run to its end. The medians are the range over the rounds. The rate limit
+was timed against a local Redis.
+
+The timeouts cover the usual case, not the slow tail: at these rates up to 8 turns in 216 (4%) would
+have been `503 UPSTREAM_UNAVAILABLE`. The slow calls came in bursts, and three of the six rounds had
+none over a timeout. The client should offer a retry.
 
 ### `POST /v1/documents`
 

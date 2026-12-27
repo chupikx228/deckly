@@ -135,8 +135,8 @@ YouTube URL containing `unavailable` is rejected as unavailable, and `fetchArtic
 non-article URL and a link ending in `.pdf`. `getHealth` always answers `ok`, so the
 degraded-service banner is the one path the mock cannot exercise.
 
-`sendChatTurn` is specified and mocked but not served by the backend yet (DEC-117). The mock enforces
-the real size limits and request rules, and a marker in the last user turn picks the reply: `clarify`
+The backend serves `POST /chat/turn`; the app does not call `sendChatTurn` yet (DEC-118). The mock
+enforces the real size limits and request rules, and a marker in the last user turn picks the reply: `clarify`
 asks a question, `revise` changes the first two editable notes, `skip` changes the first and reports
 the second as skipped, `too large`, `reject`, `rate limit` and `unavailable` fail with 413, 422, 429
 and 503. Anything else gets a plain message.

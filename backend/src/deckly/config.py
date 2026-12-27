@@ -18,6 +18,15 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from deckly.domain.chat import (
+    MAX_CHAT_NOTE_CHARACTERS,
+    MAX_CHAT_NOTES,
+    MAX_CHAT_REVISED_NOTES,
+    MAX_CHAT_TOTAL_CHARACTERS,
+    MAX_CHAT_TURN_CHARACTERS,
+    MAX_CHAT_TURNS,
+    ChatLimits,
+)
 from deckly.domain.generation import MAX_CARD_COUNT
 from deckly.infrastructure.documents.archive import MAX_TOTAL_PART_BYTES
 from deckly.infrastructure.documents.pdf import MAX_DECODED_CONTENT_BYTES, MAX_DECODED_STREAM_BYTES
@@ -42,6 +51,16 @@ TOPIC_GATED_STAGES_PER_JOB = 2
 DOCUMENT_GATED_STAGES_PER_JOB = 3
 MAX_MODERATION_TIMEOUT_SECONDS = 10
 REGENERATE_OVERHEAD_SECONDS = 0.5
+CHAT_OVERHEAD_SECONDS = 0.5
+MAX_CHAT_TURN_TIMEOUT_SECONDS = 19
+DEFAULT_CHAT_RATE_LIMIT_TIMEOUT_SECONDS = 0.5
+DEFAULT_CHAT_REQUEST_MODERATION_TIMEOUT_SECONDS = 3.5
+DEFAULT_CHAT_MODEL_TIMEOUT_SECONDS = 11.0
+DEFAULT_CHAT_REPLY_MODERATION_TIMEOUT_SECONDS = 2.75
+DEFAULT_CHAT_MODEL_MAX_OUTPUT_TOKENS = 4_000
+DEFAULT_CHAT_TURNS_PER_WINDOW = 60
+DEFAULT_CHAT_TURNS_PER_ADDRESS_PER_WINDOW = 240
+DEFAULT_CHAT_TURN_WINDOW_SECONDS = 60 * 60
 MEDIA_URL_MIN_VALIDITY_SECONDS = 24 * 60 * 60
 MIN_JOB_RETENTION_SECONDS = 24 * 60 * 60
 MINUTES_PER_HOUR = 60
@@ -478,6 +497,12 @@ class LimitSettings(BaseSettings):
     )
     article_url_server_fetches_per_window: PositiveInt = DEFAULT_ARTICLE_URL_SERVER_FETCHES_PER_WINDOW
     article_url_window_seconds: PositiveInt = DEFAULT_ARTICLE_URL_WINDOW_SECONDS
+    chat_turn_timeout_seconds: Annotated[int, Field(ge=1, le=MAX_CHAT_TURN_TIMEOUT_SECONDS)] = (
+        MAX_CHAT_TURN_TIMEOUT_SECONDS
+    )
+    chat_turns_per_window: PositiveInt = DEFAULT_CHAT_TURNS_PER_WINDOW
+    chat_turns_per_address_per_window: PositiveInt = DEFAULT_CHAT_TURNS_PER_ADDRESS_PER_WINDOW
+    chat_turn_window_seconds: PositiveInt = DEFAULT_CHAT_TURN_WINDOW_SECONDS
     occlusion_drafts_per_job: Annotated[int, Field(ge=1, le=MAX_OCCLUSION_DRAFTS_PER_JOB)] = (
         DEFAULT_OCCLUSION_DRAFTS_PER_JOB
     )
@@ -504,6 +529,13 @@ class LimitSettings(BaseSettings):
     def require_address_limit_to_be_coarser(self) -> Self:
         if self.generation_jobs_per_address_per_day < self.generation_jobs_per_day:
             message = "the per-address generation limit must be at least the per-client limit"
+            raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def require_chat_address_limit_to_be_coarser(self) -> Self:
+        if self.chat_turns_per_address_per_window < self.chat_turns_per_window:
+            message = "the per-address chat turn limit must be at least the per-client limit"
             raise ValueError(message)
         return self
 
@@ -623,6 +655,47 @@ class RegenerateSettings(BaseSettings):
         )
 
 
+class ChatSettings(BaseSettings):
+    model_config = _settings_config("DECKLY_CHAT_")
+
+    rate_limit_timeout_seconds: PositiveSeconds = DEFAULT_CHAT_RATE_LIMIT_TIMEOUT_SECONDS
+    request_moderation_timeout_seconds: PositiveSeconds = DEFAULT_CHAT_REQUEST_MODERATION_TIMEOUT_SECONDS
+    model_timeout_seconds: PositiveSeconds = DEFAULT_CHAT_MODEL_TIMEOUT_SECONDS
+    reply_moderation_timeout_seconds: PositiveSeconds = DEFAULT_CHAT_REPLY_MODERATION_TIMEOUT_SECONDS
+    model_max_output_tokens: PositiveInt = DEFAULT_CHAT_MODEL_MAX_OUTPUT_TOKENS
+    max_turns: Annotated[int, Field(ge=1, le=MAX_CHAT_TURNS)] = MAX_CHAT_TURNS
+    max_turn_characters: Annotated[int, Field(ge=1, le=MAX_CHAT_TURN_CHARACTERS)] = MAX_CHAT_TURN_CHARACTERS
+    max_notes: Annotated[int, Field(ge=1, le=MAX_CHAT_NOTES)] = MAX_CHAT_NOTES
+    max_note_characters: Annotated[int, Field(ge=1, le=MAX_CHAT_NOTE_CHARACTERS)] = MAX_CHAT_NOTE_CHARACTERS
+    max_total_characters: Annotated[int, Field(ge=1, le=MAX_CHAT_TOTAL_CHARACTERS)] = (
+        MAX_CHAT_TOTAL_CHARACTERS
+    )
+    max_revised_notes: Annotated[int, Field(ge=1, le=MAX_CHAT_REVISED_NOTES)] = MAX_CHAT_REVISED_NOTES
+
+    @property
+    def limits(self) -> ChatLimits:
+        return ChatLimits(
+            turns=self.max_turns,
+            turn_characters=self.max_turn_characters,
+            notes=self.max_notes,
+            note_characters=self.max_note_characters,
+            total_characters=self.max_total_characters,
+            revised_notes=self.max_revised_notes,
+        )
+
+    @property
+    def budgeted_seconds(self) -> float:
+        return math.fsum(
+            [
+                self.rate_limit_timeout_seconds,
+                self.request_moderation_timeout_seconds,
+                self.model_timeout_seconds,
+                self.reply_moderation_timeout_seconds,
+                CHAT_OVERHEAD_SECONDS,
+            ]
+        )
+
+
 class CacheSettings(BaseSettings):
     model_config = _settings_config("DECKLY_CACHE_")
 
@@ -712,6 +785,7 @@ class Settings:
     limits: LimitSettings
     cache: CacheSettings
     regenerate: RegenerateSettings
+    chat: ChatSettings
     sweep: SweepSettings
     observability: ObservabilitySettings
     transcription: TranscriptionSettings
@@ -972,6 +1046,14 @@ class Settings:
                 "the regenerate note timeout"
             )
             raise ValueError(message)
+        if self.chat.budgeted_seconds > self.limits.chat_turn_timeout_seconds:
+            message = (
+                "the chat rate limit, request moderation, model and reply moderation timeouts run one after "
+                f"another and, with {CHAT_OVERHEAD_SECONDS}s of overhead, take "
+                f"{self.chat.budgeted_seconds}s, "
+                f"which must fit within the chat turn timeout ({self.limits.chat_turn_timeout_seconds}s)"
+            )
+            raise ValueError(message)
         document_sweep_seconds = (
             math.ceil(self.sweep.document_batch_size / self.providers.storage_max_concurrency)
             * self.providers.storage_delete_deadline_seconds
@@ -1000,6 +1082,7 @@ def load_settings() -> Settings:
         limits=LimitSettings(),
         cache=CacheSettings(),
         regenerate=RegenerateSettings(),
+        chat=ChatSettings(),
         sweep=SweepSettings(),
         observability=ObservabilitySettings(),
         transcription=TranscriptionSettings(),

@@ -321,8 +321,8 @@ port before the card generator sees it (see "Generating from a document" in the 
 
 ## Chat turns
 
-`POST /chat/turn` is specified in `api-contract.md` and implemented in DEC-117. The rules that shape
-the implementation:
+`POST /chat/turn` is specified in `api-contract.md`; the README describes the implementation ("Chat
+turns"). The rules that shape it:
 
 - **No state.** The conversation and the notes come with every request, and nothing is stored, cached
   or queued.
@@ -335,12 +335,16 @@ the implementation:
   note type, the same cloze numbers and `addReverse`, no new numbers, at most ten notes. Compare cloze
   numbers before any renumbering; a repaired `{{c2::…}}` would otherwise pass as `{{c1::…}}` and take
   over the wrong card's history.
+- **A field the client owns is copied from the request, never from the model.** The `extra` of the
+  basic types is the user's own hint: it is screened, counted and shown as context, and a revision
+  that touches it is skipped. Any such field added later follows the same rule.
 - **Validate fields through the note-type handlers**, without building a `Note`: a revision has no
   sources, and inventing one to satisfy the constructor would defeat the rule it enforces.
 - **Every turn is untrusted**, including those with the `assistant` role, which the client sends and
   could have written. They go to the model as data, never as real assistant messages.
 - **Never log** turns, note fields, the deck title or reply text. Log the kind, counts and skip
-  reasons.
+  reasons. A provider error is logged by its type only, never with its message or traceback: the
+  message carries the provider's error body, which can echo the prompt.
 
 ## Error handling
 

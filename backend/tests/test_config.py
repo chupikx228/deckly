@@ -81,6 +81,7 @@ from deckly.config import (
     WORKER_MAX_JOBS,
     AppSettings,
     CacheSettings,
+    ChatSettings,
     DatabaseSettings,
     LimitSettings,
     ObservabilitySettings,
@@ -91,6 +92,15 @@ from deckly.config import (
     SweepSettings,
     TranscriptionSettings,
     load_settings,
+)
+from deckly.domain.chat import (
+    MAX_CHAT_NOTE_CHARACTERS,
+    MAX_CHAT_NOTES,
+    MAX_CHAT_REVISED_NOTES,
+    MAX_CHAT_TOTAL_CHARACTERS,
+    MAX_CHAT_TURN_CHARACTERS,
+    MAX_CHAT_TURNS,
+    ChatLimits,
 )
 from deckly.infrastructure.media.licensing import MIN_IMAGE_SIDE
 from deckly.infrastructure.search.parser import MIN_VISIBLE_CHARACTERS
@@ -476,6 +486,7 @@ def settings_from_environment(monkeypatch: pytest.MonkeyPatch, **overrides: str)
         limits=LimitSettings(),
         cache=CacheSettings.model_construct(),
         regenerate=RegenerateSettings(),
+        chat=ChatSettings(),
         sweep=SweepSettings(),
         observability=ObservabilitySettings.model_construct(),
         transcription=TranscriptionSettings(),
@@ -3090,3 +3101,81 @@ def test_shipped_env_example_leaves_vision_off(clean_environment: pytest.MonkeyP
     (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text())
 
     assert not load_settings().providers.vision_enabled
+
+
+CHAT_CAPS = {
+    "DECKLY_CHAT_MAX_TURNS": MAX_CHAT_TURNS,
+    "DECKLY_CHAT_MAX_TURN_CHARACTERS": MAX_CHAT_TURN_CHARACTERS,
+    "DECKLY_CHAT_MAX_NOTES": MAX_CHAT_NOTES,
+    "DECKLY_CHAT_MAX_NOTE_CHARACTERS": MAX_CHAT_NOTE_CHARACTERS,
+    "DECKLY_CHAT_MAX_TOTAL_CHARACTERS": MAX_CHAT_TOTAL_CHARACTERS,
+    "DECKLY_CHAT_MAX_REVISED_NOTES": MAX_CHAT_REVISED_NOTES,
+}
+
+
+def test_chat_settings_default_to_the_contract(clean_environment: pytest.MonkeyPatch) -> None:
+    settings = settings_from_environment(clean_environment)
+
+    assert settings.chat.limits == ChatLimits()
+    assert settings.chat.budgeted_seconds == 18.25
+    assert settings.limits.chat_turn_timeout_seconds == 19
+    assert settings.limits.chat_turns_per_window == 60
+    assert settings.limits.chat_turns_per_address_per_window == 240
+    assert settings.limits.chat_turn_window_seconds == 3600
+
+
+@pytest.mark.parametrize(("variable", "cap"), CHAT_CAPS.items())
+def test_a_chat_cap_may_be_lowered_but_not_raised_past_the_contract(
+    clean_environment: pytest.MonkeyPatch, variable: str, cap: int
+) -> None:
+    field = variable.removeprefix("DECKLY_CHAT_").lower()
+    for accepted in (1, cap):
+        clean_environment.setenv(variable, str(accepted))
+        assert getattr(ChatSettings(), field) == accepted
+
+    for refused in (0, cap + 1):
+        clean_environment.setenv(variable, str(refused))
+        with pytest.raises(ValidationError, match=field):
+            ChatSettings()
+
+
+@pytest.mark.parametrize("step", ["RATE_LIMIT", "REQUEST_MODERATION", "MODEL", "REPLY_MODERATION"])
+@pytest.mark.parametrize("value", ["0", "-0.5", "nan", "inf"])
+def test_chat_timeouts_must_be_positive_and_finite(
+    clean_environment: pytest.MonkeyPatch, step: str, value: str
+) -> None:
+    clean_environment.setenv(f"DECKLY_CHAT_{step}_TIMEOUT_SECONDS", value)
+
+    with pytest.raises(ValidationError, match=f"{step.lower()}_timeout_seconds"):
+        ChatSettings()
+
+
+def test_chat_steps_that_do_not_fit_the_turn_are_refused_at_startup(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    fits = settings_from_environment(clean_environment, DECKLY_CHAT_MODEL_TIMEOUT_SECONDS="11.75")
+    assert fits.chat.budgeted_seconds == fits.limits.chat_turn_timeout_seconds
+
+    with pytest.raises(ValueError, match="must fit within the chat turn timeout"):
+        settings_from_environment(clean_environment, DECKLY_CHAT_MODEL_TIMEOUT_SECONDS="11.8")
+
+
+def test_a_shorter_chat_turn_needs_shorter_steps(clean_environment: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match="must fit within the chat turn timeout"):
+        settings_from_environment(clean_environment, DECKLY_LIMIT_CHAT_TURN_TIMEOUT_SECONDS="18")
+
+
+@pytest.mark.parametrize("value", ["0", "20"])
+def test_a_chat_turn_cannot_outlast_the_contract(clean_environment: pytest.MonkeyPatch, value: str) -> None:
+    with pytest.raises(ValidationError, match="chat_turn_timeout_seconds"):
+        limit_settings_with(clean_environment, DECKLY_LIMIT_CHAT_TURN_TIMEOUT_SECONDS=value)
+
+
+def test_per_address_chat_limit_below_the_per_client_one_is_rejected(
+    clean_environment: pytest.MonkeyPatch,
+) -> None:
+    equal = limit_settings_with(clean_environment, DECKLY_LIMIT_CHAT_TURNS_PER_ADDRESS_PER_WINDOW="60")
+    assert equal.chat_turns_per_address_per_window == equal.chat_turns_per_window
+
+    with pytest.raises(ValidationError, match="per-address chat turn limit"):
+        limit_settings_with(clean_environment, DECKLY_LIMIT_CHAT_TURNS_PER_ADDRESS_PER_WINDOW="59")

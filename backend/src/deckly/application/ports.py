@@ -8,6 +8,7 @@ from uuid import UUID
 
 from deckly.application.progress import ProgressReport
 from deckly.domain.article_url import ArticleUrl
+from deckly.domain.chat import ChatDeck, ChatReply, ChatTurnRequest, RevisedNote
 from deckly.domain.deck import GenerationResult
 from deckly.domain.document import Document, DocumentFormat
 from deckly.domain.generation import Fingerprint, GenerationRequest, SourceKind
@@ -256,6 +257,22 @@ class RegenerationModerator(Protocol):
     async def allows_request(self, request: RegenerationRequest) -> bool: ...
 
     async def allows_note(self, request_id: UUID, query: SourceQuery, note: Note) -> bool: ...
+
+
+class ChatLimiter(Protocol):
+    async def acquire(self, requester: Requester, now: datetime) -> None: ...
+
+
+class ChatModerator(Protocol):
+    async def allows_request(self, request: ChatTurnRequest) -> bool: ...
+
+    async def allows_text(self, text: str) -> bool: ...
+
+    async def allowed_notes(self, deck: ChatDeck, notes: tuple[RevisedNote, ...]) -> frozenset[UUID]: ...
+
+
+class ChatReviser(Protocol):
+    async def reply(self, request: ChatTurnRequest) -> ChatReply: ...
 
 
 class UploadLimiter(Protocol):

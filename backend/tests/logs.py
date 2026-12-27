@@ -5,12 +5,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from deckly.infrastructure.logging import (
+    PROMPT_LOGGING_LIBRARY_LOGGERS,
     URL_LOGGING_LIBRARY_LOGGERS,
     json_handler,
-    quiet_url_logging_libraries,
+    quiet_content_logging_libraries,
 )
 
 type LogLine = dict[str, object]
+
+QUIETED_LOGGERS = (*URL_LOGGING_LIBRARY_LOGGERS, *PROMPT_LOGGING_LIBRARY_LOGGERS)
 
 
 class JsonLogs:
@@ -42,10 +45,10 @@ def captured_json_logs(level: int = logging.DEBUG) -> Iterator[JsonLogs]:
     handler = json_handler(stream)
     root = logging.getLogger()
     saved_level = root.level
-    saved_library_levels = {name: logging.getLogger(name).level for name in URL_LOGGING_LIBRARY_LOGGERS}
+    saved_library_levels = {name: logging.getLogger(name).level for name in QUIETED_LOGGERS}
     root.addHandler(handler)
     root.setLevel(level)
-    quiet_url_logging_libraries()
+    quiet_content_logging_libraries()
     try:
         yield JsonLogs(stream)
     finally:

@@ -1,5 +1,6 @@
 from fastapi import Request
 
+from deckly.application.chat import TakeChatTurn
 from deckly.application.documents import FetchArticle, FetchRecording, GetDocument, UploadDocument
 from deckly.application.generations import CancelGeneration, CreateGeneration, GetGeneration
 from deckly.application.health import CheckHealth
@@ -10,6 +11,7 @@ CREATE_GENERATION_STATE = "create_generation"
 GET_GENERATION_STATE = "get_generation"
 CANCEL_GENERATION_STATE = "cancel_generation"
 REGENERATE_NOTE_STATE = "regenerate_note"
+TAKE_CHAT_TURN_STATE = "take_chat_turn"
 CHECK_HEALTH_STATE = "check_health"
 UPLOAD_DOCUMENT_STATE = "upload_document"
 UPLOAD_RECORDING_STATE = "upload_recording"
@@ -40,6 +42,10 @@ def cancel_generation_use_case(request: Request) -> CancelGeneration:
 
 def regenerate_note_use_case(request: Request) -> RegenerateNote:
     return wired(request, REGENERATE_NOTE_STATE, RegenerateNote)
+
+
+def take_chat_turn_use_case(request: Request) -> TakeChatTurn:
+    return wired(request, TAKE_CHAT_TURN_STATE, TakeChatTurn)
 
 
 def check_health_use_case(request: Request) -> CheckHealth:
