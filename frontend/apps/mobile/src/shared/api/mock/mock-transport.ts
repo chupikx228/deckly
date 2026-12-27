@@ -11,6 +11,7 @@ import { UPLOAD } from '@/shared/config';
 import { createId } from '@/shared/lib';
 
 import type { DocumentUpload, GenerationTransport, UploadProgressHandler } from '../transport';
+import { MOCK_CHAT_MS, createMockChatReply } from './mock-chat';
 import {
   documentRegenerationUnsupported,
   documentTooLarge,
@@ -233,6 +234,12 @@ export const mockTransport: GenerationTransport = {
         tags: [],
       },
     );
+  },
+
+  sendChatTurn: async (request) => {
+    await wait(MOCK_CHAT_MS);
+
+    return createMockChatReply(request);
   },
 
   getHealth: () =>

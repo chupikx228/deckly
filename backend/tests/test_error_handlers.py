@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException
 
 from deckly.application.exceptions import RateLimitedError, UpstreamUnavailableError
 from deckly.domain.exceptions import (
+    ChatTurnTooLargeError,
     DocumentNotSupportedForGenerationError,
     DocumentRegenerationUnsupportedError,
     DomainError,
@@ -71,6 +72,12 @@ def build_client(error_factory: Callable[[], Exception], base_url: str = PROBLEM
             HTTPStatus.UNPROCESSABLE_ENTITY,
             "RECORDING_TOO_LONG",
             "recording-too-long",
+        ),
+        (
+            ChatTurnTooLargeError(),
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+            "CHAT_TURN_TOO_LARGE",
+            "chat-turn-too-large",
         ),
         (RateLimitedError(60), HTTPStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "rate-limited"),
         (

@@ -123,8 +123,8 @@ EXPO_PUBLIC_API_MOCK=false   # talk to the real backend at EXPO_PUBLIC_API_URL
 ```
 
 Anything else (including unset) uses the in-memory mock in `shared/api/mock`. The mock implements
-every one of the nine calls on `GenerationTransport`, both uploads and both URL sources included,
-so feature work on any source can run without a backend. The spec's tenth endpoint,
+every one of the ten calls on `GenerationTransport`, both uploads and both URL sources included,
+so feature work on any source can run without a backend. The spec's eleventh endpoint,
 `GET /documents/{documentId}`, has no client method at all — nothing in the app re-reads a
 document it has already uploaded.
 
@@ -134,6 +134,12 @@ fails the job, a recording whose filename or URL contains `long` is rejected as 
 YouTube URL containing `unavailable` is rejected as unavailable, and `fetchArticle` refuses both a
 non-article URL and a link ending in `.pdf`. `getHealth` always answers `ok`, so the
 degraded-service banner is the one path the mock cannot exercise.
+
+`sendChatTurn` is specified and mocked but not served by the backend yet (DEC-117). The mock enforces
+the real size limits and request rules, and a marker in the last user turn picks the reply: `clarify`
+asks a question, `revise` changes the first two editable notes, `skip` changes the first and reports
+the second as skipped, `too large`, `reject`, `rate limit` and `unavailable` fail with 413, 422, 429
+and 503. Anything else gets a plain message.
 
 Both transports satisfy the same `GenerationTransport` interface and both parse responses
 with the Zod schemas from `@deckly/api-contract`, so swapping them cannot change the shape

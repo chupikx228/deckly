@@ -1,4 +1,6 @@
 import type {
+  ChatTurnReply,
+  ChatTurnRequest,
   Document,
   GeneratedNote,
   GenerationJob,
@@ -29,5 +31,6 @@ export interface GenerationTransport {
   getGeneration(jobId: string): Promise<GenerationJob>;
   cancelGeneration(jobId: string): Promise<void>;
   regenerateNote(request: RegenerateNoteRequest): Promise<GeneratedNote>;
+  sendChatTurn(request: ChatTurnRequest): Promise<ChatTurnReply>;
   getHealth(): Promise<Health>;
 }

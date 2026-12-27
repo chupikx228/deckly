@@ -1,5 +1,7 @@
 import {
   articleUrlRequestSchema,
+  chatTurnReplySchema,
+  chatTurnRequestSchema,
   documentSchema,
   generatedNoteSchema,
   generationJobCreatedSchema,
@@ -12,7 +14,7 @@ import {
 } from '@deckly/api-contract';
 import type { z } from 'zod';
 
-import { API, UPLOAD } from '@/shared/config';
+import { API, CHAT, UPLOAD } from '@/shared/config';
 
 import { getClientId } from './client-id';
 import { NetworkError, toApiError } from './errors';
@@ -22,6 +24,7 @@ interface RequestOptions {
   readonly method: 'GET' | 'POST';
   readonly body?: unknown;
   readonly idempotencyKey?: string;
+  readonly timeoutMs?: number;
 }
 
 const buildHeaders = (options: RequestOptions): Record<string, string> => {
@@ -45,7 +48,7 @@ const send = async (path: string, options: RequestOptions): Promise<Response> =>
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
-  }, API.TIMEOUT_MS);
+  }, options.timeoutMs ?? API.TIMEOUT_MS);
 
   try {
     return await fetch(`${API.BASE_URL}${path}`, {
@@ -191,6 +194,17 @@ export const httpTransport: GenerationTransport = {
       '/notes/regenerate',
       { method: 'POST', body: regenerateNoteRequestSchema.parse(request) },
       generatedNoteSchema,
+    ),
+
+  sendChatTurn: (request) =>
+    requestJson(
+      '/chat/turn',
+      {
+        method: 'POST',
+        body: chatTurnRequestSchema.parse(request),
+        timeoutMs: CHAT.TIMEOUT_MS,
+      },
+      chatTurnReplySchema,
     ),
 
   getHealth: () => requestJson('/health', { method: 'GET' }, healthSchema),

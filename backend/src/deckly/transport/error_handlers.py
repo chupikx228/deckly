@@ -20,6 +20,7 @@ from deckly.domain.exceptions import (
     ArticleBlockedByRobotsError,
     ArticleHasNoTextError,
     ArticleUnavailableError,
+    ChatTurnTooLargeError,
     DocumentNotFoundError,
     DocumentNotSupportedForGenerationError,
     DocumentRegenerationUnsupportedError,
@@ -122,6 +123,9 @@ PROBLEM_KINDS: Mapping[type[Exception], ProblemKind] = {
     ),
     ArticleHasNoTextError: ProblemKind(
         HTTPStatus.UNPROCESSABLE_ENTITY, ErrorCode.ARTICLE_HAS_NO_TEXT, "Article has no text"
+    ),
+    ChatTurnTooLargeError: ProblemKind(
+        HTTPStatus.REQUEST_ENTITY_TOO_LARGE, ErrorCode.CHAT_TURN_TOO_LARGE, "Chat turn too large"
     ),
 }
 

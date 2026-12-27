@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import {
   ARTICLE_URL_MAX_LENGTH,
+  CHAT_LIMIT,
+  CHAT_REPLY_KIND,
+  CHAT_ROLE,
   INSTRUCTIONS_MAX_LENGTH,
   DIFFICULTY,
   DOCUMENT_CONTENT_TYPE,
@@ -206,6 +209,59 @@ export const regenerateNoteRequestSchema = z
   })
   .refine((request) => (request.topic === undefined) !== (request.documentId === undefined));
 
+export const chatRoleSchema = z.enum(CHAT_ROLE);
+
+export const chatMessageSchema = z.object({
+  role: chatRoleSchema,
+  text: z.string().min(1),
+});
+
+export const chatDeckSchema = z.object({
+  title: z.string().min(1),
+  language: z.string().min(2),
+});
+
+export const chatNoteSchema = z.object({
+  id: z.uuid(),
+  noteType: noteTypeSchema,
+  fields: z.record(z.string(), z.unknown()),
+});
+
+export const chatTurnRequestSchema = z.object({
+  deck: chatDeckSchema,
+  turns: z.array(chatMessageSchema).min(1),
+  notes: z.array(chatNoteSchema),
+  editableNoteIds: z.array(z.uuid()).min(1).optional(),
+});
+
+export const revisedNoteSchema = z.object({
+  id: z.uuid(),
+  noteType: noteTypeSchema,
+  fields: z.record(z.string(), z.unknown()),
+});
+
+export const chatMessageReplySchema = z.object({
+  kind: z.literal(CHAT_REPLY_KIND.MESSAGE),
+  text: z.string().min(1).max(CHAT_LIMIT.TURN_LENGTH),
+});
+
+export const chatClarifyReplySchema = z.object({
+  kind: z.literal(CHAT_REPLY_KIND.CLARIFY),
+  text: z.string().min(1).max(CHAT_LIMIT.TURN_LENGTH),
+});
+
+export const chatReviseReplySchema = z.object({
+  kind: z.literal(CHAT_REPLY_KIND.REVISE),
+  notes: z.array(revisedNoteSchema).max(CHAT_LIMIT.REVISED_NOTES),
+  skippedNoteIds: z.array(z.uuid()),
+});
+
+export const chatTurnReplySchema = z.discriminatedUnion('kind', [
+  chatMessageReplySchema,
+  chatClarifyReplySchema,
+  chatReviseReplySchema,
+]);
+
 export type Problem = z.infer<typeof problemSchema>;
 export type Quota = z.infer<typeof quotaSchema>;
 export type Source = z.infer<typeof sourceSchema>;
@@ -222,3 +278,8 @@ export type Document = z.infer<typeof documentSchema>;
 export type Health = z.infer<typeof healthSchema>;
 export type GenerationRequest = z.input<typeof generationRequestSchema>;
 export type RegenerateNoteRequest = z.input<typeof regenerateNoteRequestSchema>;
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+export type ChatNote = z.infer<typeof chatNoteSchema>;
+export type ChatTurnRequest = z.input<typeof chatTurnRequestSchema>;
+export type RevisedNote = z.infer<typeof revisedNoteSchema>;
+export type ChatTurnReply = z.infer<typeof chatTurnReplySchema>;

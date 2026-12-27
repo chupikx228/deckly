@@ -6,7 +6,8 @@ info:
   description: >
     Generation API for the Deckly mobile app. The app is offline-first: local SQLite owns
     all user data and scheduling runs on the device. This API exists only to turn a topic, or a
-    document the client uploaded, into a set of reviewable notes. There are deliberately no deck,
+    document the client uploaded, into a set of reviewable notes, and to revise notes the client
+    sends with a conversation. There are deliberately no deck,
     review, auth or sync endpoints in v1. Documents uploaded as generation input are short-lived:
     an upload nothing uses is deleted after 24 hours, and one a generation used is deleted once
     the last job that used it is.
@@ -22,6 +23,8 @@ tags:
     description: Asynchronous deck generation jobs
   - name: notes
     description: Single-note operations
+  - name: chat
+    description: Conversational revision of notes the client sends
   - name: documents
     description: Source documents and recordings uploaded as generation input
   - name: system
@@ -155,6 +158,64 @@ paths:
               schema:
                 $ref: '#/components/schemas/GeneratedNote'
         '400':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /chat/turn:
+    post:
+      tags: [chat]
+      operationId: createChatTurn
+      summary: Answer one turn of a conversation about saved notes
+      description: >
+        Synchronous and stateless: the server stores no conversation and no deck, so the client
+        sends the whole conversation and the notes in scope every time, and applies a revision
+        locally. The reply is one of three kinds: a message, a clarifying question, or revised
+        notes under the ids they were sent with. It is returned whole; chat does not stream in v1.
+        A deck generated from a document, a recording or an article is treated like any other.
+
+        Everything the request carries is screened against the content policy before the model sees
+        any of it, and a request that violates it is 422 TOPIC_REJECTED. The client must drop the
+        rejected turn from the conversation it replays, or every later turn is rejected too. The
+        reply is screened before it is returned.
+
+        Limits, counted in UTF-16 code units: 20 turns, 1,000 characters per turn, 30 notes, 2,000
+        characters per note and 24,000 characters in total. A request over any of them is 413
+        CHAT_TURN_TOO_LARGE, never truncated, and does not count against the rate limit. The limits
+        are not schema bounds here, because a schema violation is 400.
+
+        Rate limited per X-Client-Id (60 turns per hour by default) and per network address (240
+        per hour), with counters of its own, separate from regeneration and the job quota (429
+        RATE_LIMITED). A 503 is UPSTREAM_UNAVAILABLE when a provider, the content check or the
+        rate-limit store is down or too slow, or NO_VALID_CONTENT when the model's reply is
+        unusable or its text is blocked by the content check.
+
+        Must respond within 19 seconds; a client should wait at least 24. The steps run one after
+        another: rate limit 0.5 s, request check 3.5 s, model 11 s, reply check 2.75 s and 0.5 s of
+        overhead, 18.25 s together. The slowest measured on deepseek-flash were 1.65 s for the
+        request check, 5.42 s for the model and 1.34 s for the reply check.
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatTurnRequest'
+      responses:
+        '200':
+          description: The reply to the last turn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatTurnReply'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '413':
           $ref: '#/components/responses/Problem'
         '422':
           $ref: '#/components/responses/Problem'
@@ -531,6 +592,7 @@ components:
         - ARTICLE_UNAVAILABLE
         - ARTICLE_BLOCKED_BY_ROBOTS
         - ARTICLE_HAS_NO_TEXT
+        - CHAT_TURN_TOO_LARGE
         - ROUTE_NOT_FOUND
         - METHOD_NOT_ALLOWED
         - INTERNAL_ERROR
@@ -1029,6 +1091,176 @@ components:
               additionalProperties: true
         reason:
           $ref: '#/components/schemas/RejectionReason'
+
+    ChatRole:
+      type: string
+      enum: [user, assistant]
+
+    ChatMessage:
+      type: object
+      required: [role, text]
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/ChatRole'
+        text:
+          type: string
+          minLength: 1
+          description: Not blank. At most 1,000 UTF-16 code units; a longer one is 413.
+
+    ChatDeck:
+      type: object
+      required: [title, language]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          description: Not blank. Context for the model, counted in the total length.
+        language:
+          type: string
+          description: BCP 47 tag. The language of the cards, checked as in GenerationRequest.
+          example: ru
+
+    ChatNote:
+      type: object
+      required: [id, noteType, fields]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: >
+            The client's own id for the note, unique within the list. Canonical form only: a
+            lowercase, hyphenated version 4 UUID.
+        noteType:
+          $ref: '#/components/schemas/NoteType'
+          description: Any type except image_occlusion, which is VALIDATION_FAILED.
+        fields:
+          type: object
+          description: >
+            Shaped by noteType as in GeneratedNote. Media, sources and tags are not sent and not
+            returned; the client keeps its own.
+          additionalProperties: true
+
+    ChatTurnRequest:
+      type: object
+      required: [deck, turns, notes]
+      additionalProperties: false
+      properties:
+        deck:
+          $ref: '#/components/schemas/ChatDeck'
+        turns:
+          type: array
+          minItems: 1
+          description: >
+            The conversation, oldest first, at most 20 turns. The last one is the user's; the roles
+            need not alternate. An assistant turn is the text of an earlier message or clarify
+            reply. A revise reply has no text and is left out, because the notes already show its
+            result.
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+        notes:
+          type: array
+          description: The notes in scope as they are now, at most 30. May be empty.
+          items:
+            $ref: '#/components/schemas/ChatNote'
+        editableNoteIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: >
+            The notes this turn may revise; the others are context only. Every id must be one of
+            notes. Left out, every sent note may be revised. This is what makes "leave the others
+            alone" a guarantee, so send it whenever the user has picked cards.
+          items:
+            type: string
+            format: uuid
+
+    ChatTurnReply:
+      description: >
+        Branch on kind.
+      oneOf:
+        - $ref: '#/components/schemas/ChatMessageReply'
+        - $ref: '#/components/schemas/ChatClarifyReply'
+        - $ref: '#/components/schemas/ChatReviseReply'
+      discriminator:
+        propertyName: kind
+        mapping:
+          message: '#/components/schemas/ChatMessageReply'
+          clarify: '#/components/schemas/ChatClarifyReply'
+          revise: '#/components/schemas/ChatReviseReply'
+
+    ChatMessageReply:
+      type: object
+      required: [kind, text]
+      properties:
+        kind:
+          type: string
+          const: message
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Plain text.
+
+    ChatClarifyReply:
+      type: object
+      required: [kind, text]
+      properties:
+        kind:
+          type: string
+          const: clarify
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: A question back to the user, in plain text.
+
+    ChatReviseReply:
+      type: object
+      required: [kind, notes, skippedNoteIds]
+      properties:
+        kind:
+          type: string
+          const: revise
+        notes:
+          type: array
+          maxItems: 10
+          description: >
+            The notes that changed, each under the id it was sent with, and nothing else. Empty when
+            nothing changed or every change was refused.
+          items:
+            $ref: '#/components/schemas/RevisedNote'
+        skippedNoteIds:
+          type: array
+          uniqueItems: true
+          description: >
+            Editable notes the model tried to change but the server refused, so a partial result is
+            never silent. Never overlaps notes.
+          items:
+            type: string
+            format: uuid
+
+    RevisedNote:
+      type: object
+      required: [id, noteType, fields]
+      description: >
+        A revision is not re-verified against the note's sources, which the request does not carry.
+        The client should mark the note as edited.
+      properties:
+        id:
+          type: string
+          format: uuid
+        noteType:
+          $ref: '#/components/schemas/NoteType'
+          description: Always the type the note was sent with.
+        fields:
+          type: object
+          description: >
+            All fields of the note, not only the changed ones, shaped and validated as in
+            GeneratedNote. Cloze numbers and addReverse are the ones the note was sent with.
+          additionalProperties: true
 
     Problem:
       type: object

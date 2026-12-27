@@ -31,6 +31,30 @@ export const RECORDING_URL_MAX_LENGTH = 2048;
 
 export const INSTRUCTIONS_MAX_LENGTH = 500;
 
+export const CHAT_ROLE = {
+  USER: 'user',
+  ASSISTANT: 'assistant',
+} as const;
+
+export type ChatRole = (typeof CHAT_ROLE)[keyof typeof CHAT_ROLE];
+
+export const CHAT_REPLY_KIND = {
+  MESSAGE: 'message',
+  CLARIFY: 'clarify',
+  REVISE: 'revise',
+} as const;
+
+export type ChatReplyKind = (typeof CHAT_REPLY_KIND)[keyof typeof CHAT_REPLY_KIND];
+
+export const CHAT_LIMIT = {
+  TURNS: 20,
+  TURN_LENGTH: 1_000,
+  NOTES: 30,
+  NOTE_LENGTH: 2_000,
+  TOTAL_LENGTH: 24_000,
+  REVISED_NOTES: 10,
+} as const;
+
 export const DOCUMENT_CONTENT_TYPE = {
   PDF: 'application/pdf',
   PPTX: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -132,6 +156,7 @@ export const ERROR_CODE = {
   ARTICLE_UNAVAILABLE: 'ARTICLE_UNAVAILABLE',
   ARTICLE_BLOCKED_BY_ROBOTS: 'ARTICLE_BLOCKED_BY_ROBOTS',
   ARTICLE_HAS_NO_TEXT: 'ARTICLE_HAS_NO_TEXT',
+  CHAT_TURN_TOO_LARGE: 'CHAT_TURN_TOO_LARGE',
   ROUTE_NOT_FOUND: 'ROUTE_NOT_FOUND',
   METHOD_NOT_ALLOWED: 'METHOD_NOT_ALLOWED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',

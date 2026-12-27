@@ -34,6 +34,7 @@
     "ARTICLE_UNAVAILABLE": "This page could not be opened.",
     "ARTICLE_BLOCKED_BY_ROBOTS": "This site does not allow its pages to be read automatically.",
     "ARTICLE_HAS_NO_TEXT": "This page has no readable article text.",
+    "CHAT_TURN_TOO_LARGE": "This is too much for one message. Select fewer cards or start a new chat.",
     "ROUTE_NOT_FOUND": "This version of the app cannot reach the service. Try updating it.",
     "METHOD_NOT_ALLOWED": "This version of the app is out of step with the service. Try updating it.",
     "INTERNAL_ERROR": "Something went wrong on our side."
