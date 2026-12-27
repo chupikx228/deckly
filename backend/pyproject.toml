@@ -235,6 +235,7 @@ ignore_names = [
     "on_startup",
     "on_shutdown",
     "allow_abort_jobs",
+    "ASSISTANT",
     "AUDIO",
     "ILLEGIBLE",
     "NUMBERED_LEGEND",

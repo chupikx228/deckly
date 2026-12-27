@@ -13,6 +13,7 @@ SPAN_ID = "span_id"
 CAPTURED_LIBRARY_LOGGERS = ("uvicorn", "uvicorn.error", "arq")
 SILENCED_LIBRARY_LOGGERS = ("uvicorn.access", "pypdf")
 URL_LOGGING_LIBRARY_LOGGERS = ("httpx", "httpx2", "httpcore", "httpcore2")
+PROMPT_LOGGING_LIBRARY_LOGGERS = ("anthropic",)
 
 RESERVED_RECORD_ATTRIBUTES: Final = frozenset(
     logging.LogRecord("", logging.NOTSET, "", 0, "", None, None).__dict__
@@ -55,8 +56,8 @@ def json_handler(stream: TextIO) -> logging.Handler:
     return handler
 
 
-def quiet_url_logging_libraries() -> None:
-    for name in URL_LOGGING_LIBRARY_LOGGERS:
+def quiet_content_logging_libraries() -> None:
+    for name in (*URL_LOGGING_LIBRARY_LOGGERS, *PROMPT_LOGGING_LIBRARY_LOGGERS):
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
@@ -72,4 +73,4 @@ def configure_logging(level: str) -> None:
         library_logger = logging.getLogger(name)
         library_logger.handlers = []
         library_logger.propagate = False
-    quiet_url_logging_libraries()
+    quiet_content_logging_libraries()

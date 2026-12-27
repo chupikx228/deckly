@@ -87,7 +87,10 @@ guarantees only a revision has:
   the Basic Multilingual Plane counted as 2. A refused turn spends no rate limit.
 - The model is not called until the request check has passed, and not at all when it blocks.
 - Instructions planted in a note or in an assistant turn change no other note.
-- No turn, field or reply text appears in the logs.
+- A hint (`extra` of a basic type) comes back exactly as sent, and a model that edits one gets the note
+  skipped.
+- No turn, field or reply text appears in the logs, at `DEBUG` and when a provider's error echoes the
+  prompt included.
 
 ### Job lifecycle
 

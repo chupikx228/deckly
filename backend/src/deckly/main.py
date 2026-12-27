@@ -10,10 +10,11 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from deckly.application.chat import TakeChatTurn
 from deckly.application.documents import FetchArticle, FetchRecording, GetDocument, UploadDocument
 from deckly.application.generations import CancelGeneration, CreateGeneration, GetGeneration
 from deckly.application.health import CheckHealth, GenerationCapabilities
-from deckly.application.ports import DocumentStorage, DocumentStore, RegenerationLimiter
+from deckly.application.ports import ChatLimiter, DocumentStorage, DocumentStore, RegenerationLimiter
 from deckly.application.regeneration import RegenerateNote
 from deckly.config import MAX_DOCUMENT_SOURCE_CHARACTERS, ProviderSettings, Settings, load_settings
 from deckly.infrastructure.article_url.fetcher import (
@@ -24,6 +25,9 @@ from deckly.infrastructure.article_url.fetcher import (
 )
 from deckly.infrastructure.card_generator.note_types import NOTE_TYPE_HANDLERS
 from deckly.infrastructure.card_generator.regenerator import LlmNoteRegenerator
+from deckly.infrastructure.chat.limiter import ChatWindow, RedisChatLimiter
+from deckly.infrastructure.chat.moderator import LlmChatModerator
+from deckly.infrastructure.chat.reviser import LlmChatReviser
 from deckly.infrastructure.clock import utc_now
 from deckly.infrastructure.database import create_engine, create_session_factory, verify_connection
 from deckly.infrastructure.documents.sniffing import ContentDocumentInspector
@@ -72,7 +76,7 @@ from deckly.infrastructure.upload_limit import (
     RedisUrlFetchLimiter,
     UploadWindow,
 )
-from deckly.transport import documents, generations, health, notes
+from deckly.transport import chat, documents, generations, health, notes
 from deckly.transport.dependencies import (
     CANCEL_GENERATION_STATE,
     CHECK_HEALTH_STATE,
@@ -82,6 +86,7 @@ from deckly.transport.dependencies import (
     GET_DOCUMENT_STATE,
     GET_GENERATION_STATE,
     REGENERATE_NOTE_STATE,
+    TAKE_CHAT_TURN_STATE,
     UPLOAD_DOCUMENT_STATE,
     UPLOAD_RECORDING_STATE,
 )
@@ -96,7 +101,13 @@ from deckly.worker.settings import (
 
 API_PREFIX = "/v1"
 SERVICE_TITLE = "Deckly generation service"
-ROUTERS: tuple[APIRouter, ...] = (generations.router, notes.router, documents.router, health.router)
+ROUTERS: tuple[APIRouter, ...] = (
+    generations.router,
+    notes.router,
+    chat.router,
+    documents.router,
+    health.router,
+)
 SINGLE_ATTEMPT = 1
 API_SERVICE_NAME = "deckly-api"
 METRICS_EXPOSITION_STATE = "metrics_exposition"
@@ -110,6 +121,14 @@ class RegenerationClients:
     search: SearchClient
     moderation_llm: LlmClient
     limiter: RegenerationLimiter
+    observability: Observability
+
+
+@dataclass(frozen=True, slots=True)
+class ChatClients:
+    llm: LlmClient
+    moderation_llm: LlmClient
+    limiter: ChatLimiter
     observability: Observability
 
 
@@ -387,6 +406,96 @@ def build_regenerate_note(settings: Settings, clients: RegenerationClients) -> R
     )
 
 
+def chat_llm_client(settings: Settings) -> LlmClient:
+    endpoint = LlmEndpoint(
+        base_url=str(settings.providers.model_base_url),
+        api_key=settings.providers.model_api_key.get_secret_value(),
+        model=settings.providers.model_name,
+        max_output_tokens=settings.chat.model_max_output_tokens,
+        timeout_seconds=settings.chat.model_timeout_seconds,
+    )
+    return LLM_CLIENTS[settings.providers.model_provider](endpoint)
+
+
+def chat_moderation_llm_client(settings: Settings) -> LlmClient:
+    chat_settings = settings.chat
+    return moderation_llm_client(
+        settings.providers,
+        max(chat_settings.request_moderation_timeout_seconds, chat_settings.reply_moderation_timeout_seconds),
+    )
+
+
+def build_take_chat_turn(settings: Settings, clients: ChatClients) -> TakeChatTurn:
+    providers = settings.providers
+    chat_settings = settings.chat
+    limits = chat_settings.limits
+    probe = clients.observability.probe
+    model_caller = resilient_caller(
+        single_attempt(
+            chat_settings.model_timeout_seconds,
+            base_delay_seconds=providers.model_retry_base_delay_seconds,
+            max_delay_seconds=providers.model_retry_max_delay_seconds,
+        ),
+        probe(ProviderOperation.CHAT_TURN),
+        failure_threshold=providers.model_circuit_failure_threshold,
+        reset_seconds=providers.model_circuit_reset_seconds,
+    )
+    return TakeChatTurn(
+        limits=limits,
+        limiter=clients.limiter,
+        moderator=LlmChatModerator(
+            request_llm=single_attempt_moderation(
+                providers,
+                clients.moderation_llm,
+                chat_settings.request_moderation_timeout_seconds,
+                probe(ProviderOperation.CHAT_REQUEST_MODERATION),
+            ),
+            reply_llm=single_attempt_moderation(
+                providers,
+                clients.moderation_llm,
+                chat_settings.reply_moderation_timeout_seconds,
+                probe(ProviderOperation.CHAT_REPLY_MODERATION),
+            ),
+        ),
+        reviser=LlmChatReviser(
+            llm=ResilientLlmClient(clients.llm, model_caller, chat_settings.model_max_output_tokens),
+            handlers=NOTE_TYPE_HANDLERS,
+            limits=limits,
+        ),
+        clock=utc_now,
+        new_request_id=uuid4,
+        timeout_seconds=settings.limits.chat_turn_timeout_seconds,
+    )
+
+
+@asynccontextmanager
+async def wired_chat(
+    app: FastAPI, settings: Settings, redis: Redis, observability: Observability
+) -> AsyncIterator[None]:
+    window = ChatWindow(
+        turns_per_client=settings.limits.chat_turns_per_window,
+        turns_per_address=settings.limits.chat_turns_per_address_per_window,
+        window_seconds=settings.limits.chat_turn_window_seconds,
+        command_timeout_seconds=settings.chat.rate_limit_timeout_seconds,
+    )
+    async with AsyncExitStack() as clients:
+        llm = chat_llm_client(settings)
+        clients.push_async_callback(llm.aclose)
+        moderation_llm = chat_moderation_llm_client(settings)
+        clients.push_async_callback(moderation_llm.aclose)
+        take_chat_turn = build_take_chat_turn(
+            settings,
+            ChatClients(
+                llm=llm,
+                moderation_llm=moderation_llm,
+                limiter=RedisChatLimiter(redis, window, observability.metrics),
+                observability=observability,
+            ),
+        )
+        setattr(app.state, TAKE_CHAT_TURN_STATE, take_chat_turn)
+        yield
+
+
 def generation_capabilities(settings: Settings) -> GenerationCapabilities:
     return GenerationCapabilities.for_deployment(
         occlusion_enabled=settings.providers.vision_enabled,
@@ -468,7 +577,10 @@ def build_lifespan(settings: Settings, observability: Observability) -> Lifespan
                     CANCEL_GENERATION_STATE,
                     CancelGeneration(store=store, queue=jobs, clock=utc_now, telemetry=telemetry),
                 )
-                async with AsyncExitStack() as clients:
+                async with (
+                    wired_chat(app, settings, queue, observability),
+                    AsyncExitStack() as clients,
+                ):
                     llm = regeneration_llm_client(settings)
                     clients.push_async_callback(llm.aclose)
                     search = regeneration_search_client(settings)

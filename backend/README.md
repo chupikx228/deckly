@@ -596,6 +596,85 @@ The budget is a fixed-window counter in Redis per `X-Client-Id`
 `DECKLY_LIMIT_NOTE_REGENERATION_WINDOW_SECONDS`), separate from the job quota. If Redis cannot
 be reached, regeneration fails closed with 503 rather than running unmetered.
 
+## Chat turns
+
+`POST /v1/chat/turn` answers one turn of a conversation about notes the user already saved. It runs in
+the API process, synchronously and without state: no job, no cache, nothing stored.
+`application/chat.py` (`TakeChatTurn`) runs the steps strictly one after another:
+
+1. **Size limits** (`ChatLimits`), in UTF-16 units. Over one is `413 CHAT_TURN_TOO_LARGE`, before Redis
+   or any provider is touched.
+2. **Rate limit** (`infrastructure/chat/limiter.py`): fixed windows of 60 turns an hour per
+   `X-Client-Id` and 240 per network address, its own keys. Redis down or silent is a 503.
+3. **Request check** (`LlmChatModerator`) over the same document the model will be given: title, every
+   turn, every note and hint. The model call starts only after it passes.
+4. **Model** (`LlmChatReviser`), one attempt.
+5. **Reply check**: the text of a `message` or `clarify`, or the revised notes. A blocked text is
+   `503 NO_VALID_CONTENT`, a blocked or unjudged note is skipped. The deck verdict the content prompt
+   also returns is ignored: the title was screened with the request. A revision with no notes left
+   needs no check.
+
+**What the model may change is decided in code.** Notes are shown to it under short numbers, never ids,
+and a number that was not sent or is not editable is discarded. The reply must be exactly one JSON
+object of a known kind with no extra keys; nothing is repaired or cut out of prose, and anything else is
+`503 NO_VALID_CONTENT`. Each revised note then goes through the note-type handlers and these guards, and
+a note that fails one is reported in `skippedNoteIds` while the others still come back:
+
+| Guard         | A note is skipped when                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| Type          | it comes back under another type or with other fields                                           |
+| Hint          | the model tries to change the `extra` of a basic type                                           |
+| Cloze numbers | the set differs from the one sent, before or after renumbering, so a note with a gap is skipped |
+| `addReverse`  | it differs from the one sent                                                                    |
+| Numbers       | it holds a number found neither in the sent notes nor in the user's own turns                   |
+| Length        | it would exceed the 2,000 characters, its hint included                                         |
+| Ten per reply | it comes after the tenth changed note, or the model says it left it for later                   |
+| Contradiction | it is returned twice with different contents                                                    |
+
+The number check (`domain/numbers.py`) compares values, not spelling: `1000`, `1,000` and `1 000` are
+one number, and so are `3.5` and `3,5`. It is a check for new digits, not for new facts: a number spelt
+in words, a new name or a wrong claim passes. Assistant turns and the title do not make a number known,
+because the client could have written the first and the second is not a source.
+
+**Hints.** The app keeps the user's own hint under a basic card as `extra`. The model sees it as
+context under another key and is told to answer a request to edit it in words. Whatever it returns, the
+hint in the response is copied from the request. Making hints editable later is a server-only change.
+
+**Settings.** Every one has a default in code, so an existing `.env` keeps working:
+
+| Setting                                          | Default | Bounds                                  |
+| ------------------------------------------------ | ------- | --------------------------------------- |
+| `DECKLY_LIMIT_CHAT_TURN_TIMEOUT_SECONDS`         | 19      | 1–19, the contract's promise            |
+| `DECKLY_LIMIT_CHAT_TURNS_PER_WINDOW`             | 60      | at least 1                              |
+| `DECKLY_LIMIT_CHAT_TURNS_PER_ADDRESS_PER_WINDOW` | 240     | at least the per-client limit           |
+| `DECKLY_LIMIT_CHAT_TURN_WINDOW_SECONDS`          | 3600    | at least 1                              |
+| `DECKLY_CHAT_RATE_LIMIT_TIMEOUT_SECONDS`         | 0.5     | positive                                |
+| `DECKLY_CHAT_REQUEST_MODERATION_TIMEOUT_SECONDS` | 3.5     | positive                                |
+| `DECKLY_CHAT_MODEL_TIMEOUT_SECONDS`              | 11      | positive                                |
+| `DECKLY_CHAT_REPLY_MODERATION_TIMEOUT_SECONDS`   | 2.75    | positive                                |
+| `DECKLY_CHAT_MODEL_MAX_OUTPUT_TOKENS`            | 4000    | at least 1                              |
+| `DECKLY_CHAT_MAX_TURNS`                          | 20      | 1 to the default, as for every cap here |
+| `DECKLY_CHAT_MAX_TURN_CHARACTERS`                | 1000    |                                         |
+| `DECKLY_CHAT_MAX_NOTES`                          | 30      |                                         |
+| `DECKLY_CHAT_MAX_NOTE_CHARACTERS`                | 2000    |                                         |
+| `DECKLY_CHAT_MAX_TOTAL_CHARACTERS`               | 24000   |                                         |
+| `DECKLY_CHAT_MAX_REVISED_NOTES`                  | 10      |                                         |
+
+Startup refuses a split whose steps, with 0.5 s of overhead, do not fit the turn timeout (18.25 s of 19
+as shipped). The provider, model and circuit-breaker settings are the `DECKLY_PROVIDER_*` ones; each of
+the three provider steps has a breaker of its own.
+
+A reply longer than `DECKLY_CHAT_MODEL_MAX_OUTPUT_TOKENS` is cut short and refused as a whole with
+`503 NO_VALID_CONTENT`: ten notes near the 2,000-character cap each do not fit in one turn.
+
+**Latency.** `api-contract.md` ("Time budget") holds the measurements. Medians match the session the
+budget was set from, but the slow tail does not: that session's slowest request check took 1.65 s and
+its slowest reply check 1.34 s, while 4 of 216 calls to each now ran past the 3.5 s and 2.75 s they
+are given, up to 9.96 s and 3.87 s. The model never came near its 11 s (6.71 s at most). The split can
+be moved with the settings above as long as it fits the 19 s. `tests/live/test_chat_live.py`
+(`make test-live`) times the steps against the configured provider, so a single failure on a timeout
+there is that tail, not a regression on its own.
+
 ## Media
 
 `infrastructure/media/` implements the `MediaFetcher` port against the Wikimedia Commons API (raw
@@ -898,6 +977,8 @@ All three checks fail closed: a refusal from the classifier counts as a block (f
 images). Circuit-breaker and retry-delay settings are shared with `DECKLY_PROVIDER_MODEL_*`, but
 each check has its own breaker, so an image classifier outage never fails a job at the content
 filter. `POST /v1/notes/regenerate` runs the topic and content checks too; see "Note regeneration".
+`POST /v1/chat/turn` screens the whole request before the model sees it and the reply before it is
+returned; see "Chat turns".
 
 ## Observability
 
@@ -917,7 +998,7 @@ including library lines, unless the call passed the same field itself:
 | ------------ | ------------------------------------------------------------------------------- |
 | `job_id`     | `RunGeneration` for everything a job does in the worker, explicitly elsewhere   |
 | `client_id`  | the HTTP middleware, from `X-Client-Id`, only when it is a canonical UUID v4    |
-| `request_id` | `RegenerateNote`, for everything one `POST /v1/notes/regenerate` does           |
+| `request_id` | `RegenerateNote` and `TakeChatTurn`, for everything one such request does       |
 | `trace_id`   | the current OpenTelemetry span, so it also links the API line that queued a job |
 | `span_id`    | the current span                                                                |
 
@@ -942,6 +1023,12 @@ The events that make up one job, in order:
 | `generation_succeeded` / `generation_failed` / `generation_stopped`                                                                         | worker                                   | `duration_ms`, failure code, traceback on failure                          |
 | `generation_cancelled`                                                                                                                      | API                                      | stage and progress at the time                                             |
 
+A chat turn logs `chat_screened`, `chat_notes_screened` and, at the end, `chat_turn_finished` with the
+reply kind, the number of turns, sent, editable and revised notes, and how many notes were skipped for
+each reason. `chat_turn_rejected`, `chat_reply_blocked`, `chat_reply_unusable` (with a fixed defect
+name), `chat_cards_discarded`, `chat_turn_timed_out` and `chat_provider_fault` cover the ways it can go
+wrong.
+
 To follow one job locally:
 
 ```bash
@@ -963,7 +1050,12 @@ Tavily error text), SQL parameters (`hide_parameters=True` on the engine), clien
 (uvicorn's access log is off; `http_request_finished` replaces it), query strings and path values
 (the route template is logged instead, and a method outside the standard set is logged as
 `_OTHER`), and the URLs HTTP clients request (`httpx`/`httpx2` are
-raised to `WARNING`, since Commons search URLs carry search terms taken from generated cards). One
+raised to `WARNING`, since Commons search URLs carry search terms taken from generated cards). The
+`anthropic` logger is held at `WARNING` too, because the SDK logs whole requests, prompt included, at
+`DEBUG`. For a chat turn nothing the user or the model wrote is logged in any form, and
+`chat_provider_fault` names the error type only. The older `moderation_failed` and `provider_fault`
+lines keep their traceback, whose message holds up to 500 characters of the provider's error body; that
+body can echo a prompt, so the chat path does not use them. One
 known residue: a Commons API error copies up to 500 characters of the provider's `info` text into
 the exception, and that text can echo search terms.
 
@@ -1039,6 +1131,10 @@ POST /v1/notes/regenerate                   (API, one per request)
 ├── provider.call regeneration_request_moderation
 ├── provider.call note_regeneration
 └── provider.call regeneration_note_moderation
+POST /v1/chat/turn                          (API, one per request; the steps are sequential)
+├── provider.call chat_request_moderation
+├── provider.call chat_turn
+└── provider.call chat_reply_moderation
 generation.run                              (worker, child of the POST through the queued job)
 ├── generation.stage.planning             (the cache lookup)
 ├── generation.stage.retrieving_sources

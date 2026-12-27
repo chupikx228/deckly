@@ -93,7 +93,7 @@ export interface paths {
          *     Everything the request carries is screened against the content policy before the model sees any of it, and a request that violates it is 422 TOPIC_REJECTED. The client must drop the rejected turn from the conversation it replays, or every later turn is rejected too. The reply is screened before it is returned.
          *     Limits, counted in UTF-16 code units: 20 turns, 1,000 characters per turn, 30 notes, 2,000 characters per note and 24,000 characters in total. A request over any of them is 413 CHAT_TURN_TOO_LARGE, never truncated, and does not count against the rate limit. The limits are not schema bounds here, because a schema violation is 400.
          *     Rate limited per X-Client-Id (60 turns per hour by default) and per network address (240 per hour), with counters of its own, separate from regeneration and the job quota (429 RATE_LIMITED). A 503 is UPSTREAM_UNAVAILABLE when a provider, the content check or the rate-limit store is down or too slow, or NO_VALID_CONTENT when the model's reply is unusable or its text is blocked by the content check.
-         *     Must respond within 19 seconds; a client should wait at least 24. The steps run one after another: rate limit 0.5 s, request check 3.5 s, model 11 s, reply check 2.75 s and 0.5 s of overhead, 18.25 s together. The slowest measured on deepseek-flash were 1.65 s for the request check, 5.42 s for the model and 1.34 s for the reply check.
+         *     Must respond within 19 seconds; a client should wait at least 24. The steps run one after another: rate limit 0.5 s, request check 3.5 s, model 11 s, reply check 2.75 s and 0.5 s of overhead, 18.25 s together. Over 216 turns on deepseek-flash the medians were about 0.7 s for the request check, 1.4 s for the model and 0.7 s for the reply check. The two checks went past their timeouts in 4 calls each, so a turn is occasionally a 503 worth retrying.
          */
         post: operations["createChatTurn"];
         delete?: never;
@@ -493,7 +493,10 @@ export interface components {
             id: string;
             /** @description Any type except image_occlusion, which is VALIDATION_FAILED. */
             noteType: components["schemas"]["NoteType"];
-            /** @description Shaped by noteType as in GeneratedNote. Media, sources and tags are not sent and not returned; the client keeps its own. */
+            /**
+             * @description Shaped by noteType as in GeneratedNote. Media, sources and tags are not sent and not returned; the client keeps its own.
+             *     basic, basic_reversed, basic_type_in and basic_optional_reversed also accept an optional string, extra: the hint the user wrote under the card. It is read-only here. It is screened, counted in the lengths and shown to the model as context, but a turn never changes it. The extra of a cloze note is an ordinary field and can be revised.
+             */
             fields: {
                 [key: string]: unknown;
             };
@@ -535,7 +538,7 @@ export interface components {
             kind: "revise";
             /** @description The notes that changed, each under the id it was sent with, and nothing else. Empty when nothing changed or every change was refused. */
             notes: components["schemas"]["RevisedNote"][];
-            /** @description Editable notes the model tried to change but the server refused, so a partial result is never silent. Never overlaps notes. */
+            /** @description Editable notes the model tried to change but the server refused, and the ones left for another turn because the request covered more than ten, so a partial result is never silent. Never overlaps notes. */
             skippedNoteIds: string[];
         };
         /** @description A revision is not re-verified against the note's sources, which the request does not carry. The client should mark the note as edited. */
@@ -544,7 +547,10 @@ export interface components {
             id: string;
             /** @description Always the type the note was sent with. */
             noteType: components["schemas"]["NoteType"];
-            /** @description All fields of the note, not only the changed ones, shaped and validated as in GeneratedNote. Cloze numbers and addReverse are the ones the note was sent with. */
+            /**
+             * @description All fields of the note, not only the changed ones, shaped and validated as in GeneratedNote. Cloze numbers and addReverse are the ones the note was sent with.
+             *     The extra of a basic, basic_reversed, basic_type_in or basic_optional_reversed note is copied from the request, character for character, never taken from the model's output. It is present exactly when it was sent.
+             */
             fields: {
                 [key: string]: unknown;
             };

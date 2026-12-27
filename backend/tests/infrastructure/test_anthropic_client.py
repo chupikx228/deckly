@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import traceback
 from collections.abc import Callable
 
@@ -18,6 +19,7 @@ from deckly.infrastructure.llm.client import (
     LlmUnavailableError,
 )
 from deckly.infrastructure.resilience import TransientError
+from tests.logs import captured_json_logs
 
 pytestmark = pytest.mark.anyio
 
@@ -196,3 +198,18 @@ async def test_key_echoed_in_an_error_body_never_reaches_the_logged_traceback(st
     logged = "".join(traceback.format_exception(raised.value))
     assert f"invalid x-api-key {REDACTED}" in logged
     assert API_KEY not in logged
+
+
+async def test_a_debug_log_of_the_sdk_never_carries_the_prompt() -> None:
+    async def answer(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=message())
+
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+    llm = AnthropicLlmClient(ENDPOINT, http_client)
+
+    with captured_json_logs(logging.DEBUG) as logs:
+        await llm.complete(PROMPT)
+    await llm.aclose()
+
+    assert PROMPT.user not in logs.text
+    assert PROMPT.system not in logs.text
